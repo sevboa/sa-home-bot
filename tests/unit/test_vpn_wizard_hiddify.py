@@ -106,16 +106,17 @@ async def test_create_answers_with_store_line_add_button_and_check_step(code, _s
     assert f"<code>{SUB_ANSWER['singbox_url']}</code>" in text
     assert text.count("<code>") == 1
     assert f'<a href="{store_url}">{store_name}</a>' in text
-    assert len(text.split("\n")) == len({line for line in text.split("\n") if store_name in line})
+    assert sum(store_name in line for line in text.split("\n")) == 1
     assert "①" not in text and "②" not in text and "кнопка ниже" not in text
     assert "AmneziaVPN" not in text
     buttons = all_buttons(markup)
-    assert button_texts(markup) == ["✅ Готово", "🙋 Не получается"]
+    assert button_texts(markup) == [w.ADD_BUTTON, "✅ Готово", "🙋 Не получается"]
+    assert [len(row) for row in markup.inline_keyboard] == [1, 2]
     assert [b.url for b in buttons if b.url] == [BRIDGE]
     assert VpnConfig().hiddify_ios_app_store_url not in [b.url for b in buttons]
     assert VpnConfig().hiddify_google_play_url not in [b.url for b in buttons]
-    ready = buttons[0]
-    assert ready.callback_data.endswith(f":wdi{key}")
+    ready = buttons[1]
+    assert ready.callback_data.endswith(f":wd{code}{key}")
     _servers["servers"] = _usage(label)
     cb, _, _ = await _press(ready.callback_data)
     assert last_edit(cb)[0] == w.CHECK_TEXT
