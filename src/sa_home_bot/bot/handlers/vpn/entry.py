@@ -44,8 +44,14 @@ async def cmd_vpn(
             return
         await message.answer(error)
         return
-    text, keyboard = render_main(
-        servers, down, subscription, config, wizard=is_private(message.chat.id)
+    text, keyboard = await render_main(
+        servers,
+        down,
+        subscription,
+        config,
+        node_link=node_link,
+        chat_id=message.chat.id,
+        wizard=is_private(message.chat.id),
     )
     await message.answer(text, reply_markup=keyboard)
 

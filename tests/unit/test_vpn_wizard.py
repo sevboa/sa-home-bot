@@ -439,7 +439,7 @@ async def test_check_not_connected_offers_recheck_settings_help_home(_env):
     cb, _, _ = await _press(recheck.callback_data)
     assert last_edit(cb)[0].startswith("🎉 Готово! Подключено через <b>VLESS · Hiddify</b>")
     cb, _, _ = await _press(home.callback_data)
-    assert all(b.url is None for b in all_buttons(last_edit(cb)[1]))
+    assert all_buttons(last_edit(cb)[1])[0].text == "➕ Добавить в Hiddify"
 
 
 async def test_check_connected_names_method_and_freshest_server(_env):
@@ -472,7 +472,7 @@ async def test_home_with_single_device_puts_hiddify_buttons_first(_env):
     cb, _, _ = await _press("act:vpn:vpn_card")
     add, link = all_buttons(last_edit(cb)[1])[:2]
     assert (add.text, link.text) == ("➕ Добавить в Hiddify", "🔗 Ссылка подписки")
-    assert add.callback_data.endswith(f":h{KEY}") and link.callback_data.endswith(f":k{KEY}")
+    assert add.url and add.callback_data is None and link.callback_data.endswith(f":k{KEY}")
 
 
 async def test_home_with_two_devices_has_no_device_buttons(_env):

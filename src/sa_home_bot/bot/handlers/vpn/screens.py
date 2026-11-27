@@ -38,18 +38,25 @@ def wizard_available(servers: list[dict], subscription: Subscription | None) -> 
     )
 
 
-def render_main(
+async def render_main(
     servers: list[dict],
     down: list[dict],
     subscription: Subscription | None,
     config: Settings,
     *,
+    node_link: ServiceLink,
+    chat_id: int,
     wizard: bool = False,
     expert: bool = False,
 ) -> tuple[str, InlineKeyboardMarkup]:
     self_serve = self_serve_nodes(servers, config)
     has_devices = bool(vpn_devices.build_devices(servers))
     if has_devices or (expert and wizard_available(servers, subscription)):
+        single = single_reality_device(servers)
+        page_url = None
+        if single is not None:
+            answer = await subscription_answer(node_link, chat_id, single)
+            page_url = str(answer["page_url"]) if answer else None
         return (
             vpn_devices.home_text(servers, unavailable=down),
             vpn_screens.home_keyboard(
@@ -57,7 +64,8 @@ def render_main(
                 subscription=subscription,
                 self_serve_nodes=self_serve,
                 has_devices=has_devices,
-                single_device=single_reality_device(servers),
+                single_device=single,
+                page_url=page_url,
             ),
         )
     if wizard and wizard_available(servers, subscription):
@@ -91,11 +99,13 @@ async def redraw_card(ctx: Ctx, *, expert: bool = False) -> None:
         if proxy_only_card(error, ctx.subscription):
             await ctx.edit(vpn_proxy_screen.ONLY_PROXY_CARD, vpn_proxy_screen.only_proxy_keyboard())
         return
-    text, keyboard = render_main(
+    text, keyboard = await render_main(
         servers,
         down,
         ctx.subscription,
         ctx.config,
+        node_link=ctx.node_link,
+        chat_id=ctx.chat_id,
         wizard=not expert and is_private(ctx.chat_id),
         expert=expert,
     )
@@ -169,8 +179,14 @@ async def show_screen(ctx: Ctx, screen: str, key: str = "", *, answered: bool = 
     if not answered:
         await callback.answer()
     if screen == _cb.SCREEN_DEVICE:
-        page_url = await subscription_page_url(ctx.node_link, ctx.chat_id, device)
-        text = vpn_devices.card_text(device, servers, has_page=page_url is not None)
+        answer = await subscription_answer(ctx.node_link, ctx.chat_id, device)
+        page_url = str(answer["page_url"]) if answer else None
+        link = (
+            page_url
+            if vpn_wizard.platform_of_label(device.label) == "c"
+            else subscription_link(answer)
+        )
+        text = vpn_devices.card_text(device, servers, has_page=page_url is not None, link=link)
         keyboard = vpn_screens.device_card_keyboard(
             device, servers, subscription=ctx.subscription, page_url=page_url
         )
@@ -179,7 +195,13 @@ async def show_screen(ctx: Ctx, screen: str, key: str = "", *, answered: bool = 
     elif screen == _cb.SCREEN_PICK:
         text = vpn_settings.pick_text(device.label)
         page_url = await subscription_page_url(ctx.node_link, ctx.chat_id, device)
-        keyboard = vpn_settings.pick_keyboard(device.key, page_url=page_url)
+        keyboard = vpn_settings.pick_keyboard(
+            device.key,
+            page_url=page_url,
+            device=device,
+            countries=vpn_devices.countries_of(servers),
+            subscription=ctx.subscription,
+        )
     elif screen == _cb.SCREEN_AWG:
         awg_servers = vpn_nodes.awg_servers(servers)
         text = vpn_settings.awg_pick_text(device.label) if awg_servers else vpn_settings.NO_AWG_TEXT
