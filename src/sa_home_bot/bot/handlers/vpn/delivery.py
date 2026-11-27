@@ -212,14 +212,25 @@ async def send_hiddify_add(ctx: Ctx, key: str) -> None:
         return
     await ctx.callback.answer()
     page_url = str(answer["page_url"])
-    keyboard = vpn_wizard.add_keyboard(
-        vpn_wizard.platform_of_label(device.label), ctx.config.vpn, page_url
+    platform = vpn_wizard.PLATFORMS.get(vpn_wizard.platform_of_label(device.label))
+    if platform is not None and platform.code == "c":
+        await ctx.notifier.send_direct(
+            ctx.chat_id,
+            vpn_settings.page_link_text(device.label, page_url),
+            reply_markup=vpn_settings.new_device_link_keyboard(page_url, device.key),
+            message_thread_id=ctx.thread_id,
+        )
+        return
+    text, markup = vpn_wizard.connect_step(
+        platform,
+        device.key,
+        device.label,
+        page_url=page_url,
+        sub_link=subscription_link(answer),
+        cfg=ctx.config.vpn,
     )
     await ctx.notifier.send_direct(
-        ctx.chat_id,
-        vpn_wizard.connect_text(device.label, subscription_link(answer)),
-        reply_markup=keyboard,
-        message_thread_id=ctx.thread_id,
+        ctx.chat_id, text, reply_markup=markup, message_thread_id=ctx.thread_id
     )
 
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from sa_home_bot.bot import vpn_devices as vd
-from sa_home_bot.bot import vpn_help, vpn_keyboards, vpn_nodes
+from sa_home_bot.bot import vpn_help, vpn_keyboards, vpn_nodes, vpn_settings
 from sa_home_bot.bot import vpn_wizard as w
 from sa_home_bot.config import Settings, VpnConfig
 from sa_home_bot.proto.messages import ProtoError
@@ -185,14 +185,12 @@ async def test_create_issues_vless_in_every_country_and_shows_page_step():
     )
     assert all(a["transport"] == "reality" for _, a in issues)
     text, markup = last_edit(cb)
-    assert text == w.connect_text("📱 Rose", SUB_ANSWER["singbox_url"])
+    assert text == w.connect_text("📱 Rose", SUB_ANSWER["singbox_url"], "i", VpnConfig())
     assert "<code>https://1.2.3.4:8444/sub/tok?format=singbox</code>" in text
     assert "AmneziaVPN" not in text
     buttons = all_buttons(markup)
-    store = VpnConfig().hiddify_ios_app_store_url
-    assert (buttons[0].text, buttons[0].url) == ("🍎 App Store", store)
-    assert (buttons[1].text, buttons[1].url) == ("➕ Добавить в Hiddify", ADD_URL)
-    assert button_texts(markup)[2:] == ["✅ Готово", "🙋 Не получается"]
+    assert (buttons[0].text, buttons[0].url) == ("➕ Добавить в Hiddify", ADD_URL)
+    assert button_texts(markup)[1:] == ["✅ Готово", "🙋 Не получается"]
 
 
 @pytest.mark.parametrize(
@@ -200,14 +198,22 @@ async def test_create_issues_vless_in_every_country_and_shows_page_step():
     [
         ("i", "📱 Rose", VpnConfig().hiddify_ios_app_store_url),
         ("a", "🤖 Rose", VpnConfig().hiddify_google_play_url),
-        ("c", "💻 Rose", VpnConfig().hiddify_site_url),
     ],
 )
 async def test_platforms(code, label, store):
     cb, link, _ = await _press(f"act:vpn:issue:~w{code}", cfg=_cfg(wizard_settings_file=False))
     assert link.calls[0][1]["device_label"] == label
-    first, add = all_buttons(last_edit(cb)[1])[:2]
-    assert first.url == store and add.url == ADD_URL
+    text, markup = last_edit(cb)
+    assert f'<a href="{store}">' in text
+    assert all_buttons(markup)[0].url == ADD_URL
+
+
+async def test_platform_computer_shows_page_step():
+    cb, link, _ = await _press("act:vpn:issue:~wc", cfg=_cfg(wizard_settings_file=False))
+    assert link.calls[0][1]["device_label"] == "💻 Rose"
+    text, markup = last_edit(cb)
+    assert text == vpn_settings.page_link_text("💻 Rose", SUB_ANSWER["page_url"])
+    assert all_buttons(markup)[0].url == SUB_ANSWER["page_url"]
 
 
 async def test_default_path_never_issues_awg():
@@ -297,7 +303,7 @@ async def test_file_step_never_in_group(_env):
 async def test_connect_step_has_subscription_button(_env):
     _env["servers"] = _with(LABEL)
     cb, _, _ = await _press(f"act:vpn:vpn_card:wci{KEY}")
-    connect = all_buttons(last_edit(cb)[1])[1]
+    connect = all_buttons(last_edit(cb)[1])[0]
     assert connect.text == "➕ Добавить в Hiddify" and connect.url == ADD_URL
 
 
@@ -391,9 +397,7 @@ def test_every_wizard_callback_fits_64_bytes():
             markups.append(w.back_to_step_keyboard(step, p, key, help_button=True))
             markups.append(w.unavailable_keyboard(step, p, key))
         for step in (w.CONNECT, w.CHECK):
-            markups.append(
-                w.step_keyboard(step, platform, key, page_url="https://x/s/t", cfg=VpnConfig())
-            )
+            markups.append(w.step_keyboard(step, platform, key, page_url="https://x/s/t"))
     for markup in markups:
         for button in all_buttons(markup):
             if button.callback_data:
@@ -415,6 +419,10 @@ async def test_check_not_connected_offers_recheck_settings_help_home(_env):
     assert _env["online_args"] == {"chat_id": 778, "device_label": LABEL}
     assert cb.message.edits[0] == f"⏳ Проверяю подключение «{LABEL}»…"
     text, markup = last_edit(cb)
+    assert text == w.CHECK_TEXT and "Amnezia" not in text
+    assert button_texts(markup) == ["✅ Да!", "❌ Нет"]
+    cb, _, _ = await _press(all_buttons(markup)[0].callback_data)
+    text, markup = last_edit(cb)
     assert text == w.not_connected_text(LABEL)
     assert f"профиль «VPN · {LABEL}»" in text and "Amnezia" not in text
     assert button_texts(markup) == [
@@ -424,7 +432,7 @@ async def test_check_not_connected_offers_recheck_settings_help_home(_env):
         vpn_keyboards.HOME_TEXT,
     ]
     recheck, settings, help_, home = all_buttons(markup)
-    assert recheck.callback_data == f"act:vpn:vpn_card:wdi{KEY}"
+    assert recheck.callback_data == f"act:vpn:vpn_card:wei{KEY}"
     assert settings.url == ADD_URL
     assert help_.callback_data.endswith(f":whdi{KEY}")
     _env["online"] = [_online({"transport": "reality", "online": True, "seen_at": "x"})]
@@ -479,9 +487,9 @@ async def test_home_with_two_devices_has_no_device_buttons(_env):
 async def test_add_to_hiddify_screen_sends_steps_with_store_and_bridge(_env):
     _env["servers"] = _with(LABEL)
     _, _, notifier = await _press(f"act:vpn:vpn_card:h{KEY}")
-    assert notifier.sent[0][1] == w.connect_text(LABEL, SUB_ANSWER["singbox_url"])
-    store, add = all_buttons(notifier.markups[0])
-    assert store.url == VpnConfig().hiddify_ios_app_store_url and add.url == ADD_URL
+    assert notifier.sent[0][1] == w.connect_text(LABEL, SUB_ANSWER["singbox_url"], "i", VpnConfig())
+    add = all_buttons(notifier.markups[0])[0]
+    assert add.url == ADD_URL
 
 
 async def test_subscription_link_screen_sends_link_and_qr(_env):

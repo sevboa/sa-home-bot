@@ -15,6 +15,7 @@ PREFIX = "w"
 
 PICK, EXPERT = "p", "x"
 INSTALL, FILE, CONNECT, CHECK = "a", "b", "c", "d"
+RECHECK = "e"
 DONE, FAIL, OTHER, HELP = "y", "f", "o", "h"
 NOT_CREATED = "n"
 
@@ -34,7 +35,6 @@ OTHER_TEXT = (
 REFRESH_BUTTON = "🔄 Обновить подписку в Hiddify"
 ADD_BUTTON = "➕ Добавить в Hiddify"
 LINK_BUTTON = "🔗 Ссылка подписки"
-STORE_BUTTONS = {"i": "🍎 App Store", "a": "🤖 Google Play", "c": "💻 hiddify.com"}
 CREATE_FAILED_TEXT = (
     "Не получилось подготовить подключение — серверы сейчас не отвечают.\n"
     "Попробуйте ещё раз чуть позже или позовите на помощь."
@@ -188,34 +188,33 @@ def platform_of_label(label: str) -> str | None:
     return None
 
 
-def store_url(code: str, cfg: VpnConfig) -> str:
+def store_links(code: str | None, cfg: VpnConfig) -> list[tuple[str, str]]:
     if code == "i":
-        return cfg.hiddify_ios_app_store_url
+        return [("App Store", cfg.hiddify_ios_app_store_url)]
     if code == "a":
-        return cfg.hiddify_google_play_url
-    return cfg.hiddify_site_url
-
-
-def install_row(code: str | None, cfg: VpnConfig) -> list[InlineKeyboardButton]:
-    codes = [code] if code in STORE_BUTTONS else ["i", "a"]
-    return [InlineKeyboardButton(text=STORE_BUTTONS[c], url=store_url(c, cfg)) for c in codes]
+        return [("Google Play", cfg.hiddify_google_play_url)]
+    return [
+        ("App Store", cfg.hiddify_ios_app_store_url),
+        ("Google Play", cfg.hiddify_google_play_url),
+    ]
 
 
 def add_row(page_url: str) -> list[InlineKeyboardButton]:
     return [InlineKeyboardButton(text=ADD_BUTTON, url=add_url(page_url))]
 
 
-def connect_text(label: str, sub_link: str | None) -> str:
+def connect_text(label: str, sub_link: str | None, code: str | None, cfg: VpnConfig) -> str:
+    stores = ", ".join(f'<a href="{url}">{name}</a>' for name, url in store_links(code, cfg))
     lines = [
         f"📶 <b>VPN · {html.escape(label)}</b>",
         "",
-        "① Поставьте Hiddify — кнопка ниже.",
-        f"② Нажмите «{ADD_BUTTON}» и подтвердите добавление. В Hiddify нажмите "
+        f"Поставьте Hiddify — {stores}.",
+        f"Нажмите «{ADD_BUTTON}» и подтвердите добавление. В Hiddify нажмите "
         "«Нажмите для подключения».",
     ]
     if sub_link:
         lines += [
-            "③ Не добавилось? Нажмите на ссылку — она скопируется, затем в Hiddify нажмите «+» → "
+            "Не добавилось? Нажмите на ссылку — она скопируется, затем в Hiddify нажмите «+» → "
             "«Добавить из буфера обмена»:",
             f"<code>{html.escape(sub_link)}</code>",
         ]
@@ -236,8 +235,19 @@ def sub_link_text(label: str, sub_link: str) -> str:
 SUB_QR_CAPTION = "QR для другого устройства: в Hiddify нажмите «+» → «Сканировать QR-код»."
 
 
-def add_keyboard(code: str | None, cfg: VpnConfig, page_url: str) -> InlineKeyboardMarkup:
-    return markup(install_row(code, cfg), add_row(page_url))
+def connect_step(
+    platform: Platform,
+    key: str,
+    label: str,
+    *,
+    page_url: str,
+    sub_link: str | None,
+    cfg: VpnConfig,
+) -> tuple[str, InlineKeyboardMarkup]:
+    return (
+        connect_text(label, sub_link, platform.code, cfg),
+        step_keyboard(CONNECT, platform, key, page_url=page_url),
+    )
 
 
 def sub_link_keyboard(page_url: str) -> InlineKeyboardMarkup:
@@ -246,21 +256,22 @@ def sub_link_keyboard(page_url: str) -> InlineKeyboardMarkup:
 
 def step_keyboard(
     code: str,
-    platform: Platform,
+    platform: Platform | None,
     key: str,
     *,
     page_url: str | None = None,
-    cfg: VpnConfig | None = None,
 ) -> InlineKeyboardMarkup:
-    p = platform.code
+    p = platform.code if platform else ""
     stuck_callback = card_cb(FAIL, f"{code}{ctx(p, key)}")
     if code == CHECK:
-        return markup([button("✅ Да!", card_cb(DONE)), button("❌ Нет", stuck_callback)])
+        return markup(
+            [button("✅ Да!", card_cb(RECHECK, ctx(p, key))), button("❌ Нет", stuck_callback)]
+        )
     rows: list[list[InlineKeyboardButton]] = []
     if code == CONNECT and page_url:
-        if cfg is not None:
-            rows.append(install_row(p, cfg))
         rows.append(add_row(page_url))
+    if platform is None:
+        return markup(*rows)
     stuck = button("🙋 Не получается", stuck_callback)
     ready = button("✅ Готово", card_cb(CHECK, ctx(p, key)))
     rows.append([ready, stuck] if not (code == CONNECT and not page_url) else [stuck])
@@ -270,7 +281,7 @@ def step_keyboard(
 def not_connected_keyboard(
     platform: str, key: str, *, page_url: str | None = None
 ) -> InlineKeyboardMarkup:
-    rows = [[button(RECHECK_TEXT, card_cb(CHECK, ctx(platform, key)))]]
+    rows = [[button(RECHECK_TEXT, card_cb(RECHECK, ctx(platform, key)))]]
     if page_url:
         rows.append(add_row(page_url))
     return markup(
