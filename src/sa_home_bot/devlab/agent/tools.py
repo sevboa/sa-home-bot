@@ -21,6 +21,7 @@ from sa_home_bot.devlab.agent.prompt_en import (
     EXECUTE_DESCRIPTION_CB_V5_EN,
     EXECUTE_DESCRIPTION_EN,
     SCRIPT_API_CB_V5_EN,
+    SCRIPT_API_CB_V5_RED_EN,
     SCRIPT_API_EN,
     SCRIPT_API_R2_EN,
     SCRIPT_CLIPPED_HINT_CB_V5_EN,
@@ -282,6 +283,11 @@ EXECUTE_DEFINITION_CB_V5 = _schema(
     EXECUTE_DESCRIPTION_CB_V5_EN + api_stubs("", SCRIPT_API_CB_V5_EN),
     code=_text(EXECUTE_CODE_EN),
 )
+EXECUTE_DEFINITION_CB_V5_RED = _schema(
+    TOOL_EXECUTE,
+    EXECUTE_DESCRIPTION_CB_V5_EN + api_stubs("", SCRIPT_API_CB_V5_RED_EN),
+    code=_text(EXECUTE_CODE_EN),
+)
 EXECUTE_DEFINITION_EN = _schema(
     TOOL_EXECUTE,
     EXECUTE_DESCRIPTION_EN + api_stubs("", SCRIPT_API_EN),
@@ -399,6 +405,8 @@ class ToolBox:
                 return [SEARCH_DEFINITION_EN, EXECUTE_DEFINITION_R2_EN]
             return [SEARCH_DEFINITION, EXECUTE_DEFINITION_R2]
         if self._repeats is not None:
+            if self._spec.expect_red:
+                return [SEARCH_DEFINITION_EN, EXECUTE_DEFINITION_CB_V5_RED]
             return [SEARCH_DEFINITION_EN, EXECUTE_DEFINITION_CB_V5]
         if self._spec.code_mode:
             if self._spec.prompt_lang == EN:
@@ -560,7 +568,7 @@ class ToolBox:
         if self._remote_r2:
             api = SCRIPT_API_R2_EN if self._spec.prompt_lang == EN else SCRIPT_API_R2
         elif self._repeats is not None:
-            api = SCRIPT_API_CB_V5_EN
+            api = SCRIPT_API_CB_V5_RED_EN if self._spec.expect_red else SCRIPT_API_CB_V5_EN
         return api_stubs(_argument(args, "query", str, ""), api) or SEARCH_EMPTY
 
     def _script_config(self) -> dict[str, Any]:
@@ -578,6 +586,7 @@ class ToolBox:
             "output_chars": spec.output_chars,
             "markup": self._markup is not None,
             "claude_read": self._repeats is not None,
+            "expect_red": spec.expect_red,
         }
         if self._remote_r2:
             config.update(

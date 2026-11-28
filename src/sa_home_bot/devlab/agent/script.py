@@ -17,6 +17,11 @@ SCRIPT_OUTPUT_CHARS = 8_000
 SCRIPT_CLIPPED_HINT = (
     "; печатай только нужное: grep() и ls() возвращают список строк, срез [:n] режет строки"
 )
+ASK_OWNER_REFUSED = "тестер вопросов не задаёт: реши сам и назови решение в finish()"
+BASE_TEST_NOTE_RED = (
+    "упал тест, существовавший до твоих правок: проверь свои правки в tests/ "
+    "(фикстуры, фейки), src/ не трогай"
+)
 HOST_CLOSED = "хост закрыл канал: вызов из скрипта не выполнен"
 PROCESS_FORBIDDEN = "процессы запускай через run()/run_tests(): subprocess и os.system запрещены"
 SCRIPT_API: tuple[tuple[str, str, str], ...] = (
@@ -353,6 +358,8 @@ def finish(summary):
 
 
 def ask_owner(question):
+    if _CONFIG.get("ask_refused"):
+        raise EditError(_CONFIG["ask_refused"])
     _signal("ask_owner", "question", question)
 
 
@@ -426,7 +433,9 @@ def _stats():
 
 
 _BASE = _stats()
-_BASE_TEST_NOTE = "упал тест, существовавший до твоих правок: сначала проверь код, а не тест"
+_BASE_TEST_NOTE = _CONFIG.get("base_test_note") or (
+    "упал тест, существовавший до твоих правок: сначала проверь код, а не тест"
+)
 
 
 def ls(prefix=""):
@@ -1059,6 +1068,8 @@ def worker_argv(config: dict[str, object], python: str = "python") -> list[str]:
         "host_closed": HOST_CLOSED,
         "max_bytes": SCRIPT_GREP_MAX_FILE_BYTES,
         "max_matches": SCRIPT_GREP_MAX_MATCHES,
+        "ask_refused": ASK_OWNER_REFUSED if config.get("expect_red") else "",
+        "base_test_note": BASE_TEST_NOTE_RED if config.get("expect_red") else "",
         "names": [name for name, _, _ in SCRIPT_API]
         + ["Result", "EditError"]
         + (["glob", "todo"] if config.get("claude_read") else [])

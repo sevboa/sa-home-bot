@@ -636,19 +636,32 @@ _API_V5_TODO = (
 )
 
 
-def _api_cb_v5() -> tuple[tuple[str, str, str], ...]:
+SCRIPT_RUN_TESTS_RED_ABOUT_EN = (
+    "pytest over a list of test paths (path::test_name works); returns Result; if a test "
+    "that existed in the task base fails, output gets a line telling to check your edits in "
+    "tests/ (fixtures, fakes), not src/"
+)
+
+
+def _api_cb_v5(expect_red: bool = False) -> tuple[tuple[str, str, str], ...]:
     replaced = {entry[0]: entry for entry in _API_V5_READ}
     api: list[tuple[str, str, str]] = []
     for entry in SCRIPT_API_EN:
         if entry[0] == "note":
             api.append(_API_V5_TODO)
-        api.append(replaced.get(entry[0], entry))
+        if expect_red and entry[0] == "ask_owner":
+            continue
+        if expect_red and entry[0] == "run_tests":
+            api.append((entry[0], entry[1], SCRIPT_RUN_TESTS_RED_ABOUT_EN))
+        else:
+            api.append(replaced.get(entry[0], entry))
         if entry[0] == "ls":
             api.append(_API_V5_GLOB)
     return tuple(api)
 
 
 SCRIPT_API_CB_V5_EN = _api_cb_v5()
+SCRIPT_API_CB_V5_RED_EN = _api_cb_v5(True)
 EXECUTE_DESCRIPTION_CB_V5_EN = (
     "Runs Python in the project root (src is in sys.path, project packages import). The "
     "functions below are already defined; do not import them. One process per task: variables "
