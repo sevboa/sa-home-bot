@@ -42,7 +42,8 @@ CREATE TABLE IF NOT EXISTS epics (
     status TEXT NOT NULL,
     question TEXT NOT NULL DEFAULT '',
     created TEXT NOT NULL,
-    finished TEXT
+    finished TEXT,
+    notes TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS epic_tasks (
     epic_id TEXT NOT NULL REFERENCES epics(id),
@@ -66,6 +67,8 @@ OUTCOME_DONE = "done"
 OUTCOME_FAILED = "failed"
 OUTCOME_STOPPED = "stopped"
 EPIC_ID_ATTEMPTS = 20
+NOTES_COLUMN = "notes"
+ADD_NOTES_COLUMN = "ALTER TABLE epics ADD COLUMN notes TEXT NOT NULL DEFAULT ''"
 
 
 @dataclass(frozen=True)
@@ -95,6 +98,7 @@ class Epic:
     question: str
     created: str
     finished: str | None
+    notes: str = ""
 
 
 def _epic(row: aiosqlite.Row) -> Epic:
@@ -178,7 +182,12 @@ class HubEpics:
         queue.observers.append(self.sync)
 
     async def submit(
-        self, client: str, project: str, base_branch: str, raw_tasks: Sequence[Any]
+        self,
+        client: str,
+        project: str,
+        base_branch: str,
+        raw_tasks: Sequence[Any],
+        notes: str = "",
     ) -> dict[str, Any]:
         tasks = parse_tasks(raw_tasks)
         if not await self._queue.has_project(project):
@@ -202,7 +211,7 @@ class HubEpics:
                 async with self._db.transaction() as conn:
                     await conn.execute(
                         "INSERT INTO epics (id, client, project, base_branch, branch, status,"
-                        " created) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        " created, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                         (
                             epic_id,
                             client,
@@ -211,6 +220,7 @@ class HubEpics:
                             branch,
                             protocol.EPIC_RUNNING,
                             utc_now().isoformat(),
+                            notes,
                         ),
                     )
                     for i, t in enumerate(tasks):
@@ -271,6 +281,7 @@ class HubEpics:
             "question": epic.question,
             "created": epic.created,
             "finished": epic.finished,
+            protocol.FIELD_NOTES: epic.notes,
             "current": current,
             "tasks": [
                 {
@@ -404,10 +415,16 @@ class HubEpics:
     async def _set_epic(
         self, epic_id: str, status: str, question: str = "", finished: str | None = None
     ) -> None:
+        erase = status in (protocol.EPIC_DONE, protocol.EPIC_STOPPED)
         async with self._db.transaction() as conn:
+            notes = ""
+            if not erase:
+                cur = await conn.execute("SELECT notes FROM epics WHERE id = ?", (epic_id,))
+                row = await cur.fetchone()
+                notes = row[protocol.FIELD_NOTES] if row else ""
             await conn.execute(
-                "UPDATE epics SET status = ?, question = ?, finished = ? WHERE id = ?",
-                (status, question, finished, epic_id),
+                "UPDATE epics SET status = ?, question = ?, finished = ?, notes = ? WHERE id = ?",
+                (status, question, finished, notes, epic_id),
             )
 
     async def _update_task(self, epic_id: str, idx: int, **fields: Any) -> None:

@@ -6,13 +6,21 @@
 `devlab/hub/repos.py` (`create_branch`, `merge_branch`, `tests_listing`).
 
 ## MCP
-- `devlab_epic_submit(project, base_branch, tasks)`: `tasks` — объекты `{title, task, model, profile,
+- `devlab_epic_submit(project, base_branch, tasks, notes="", replaces="")`: `tasks` — объекты `{title, task, model, profile,
   paths, depends_on}` (`profile` по умолчанию `executor`, `depends_on` — индексы прежних задач с нуля).
   Ответ `{epic, warnings}`; `warnings` — модели, которых нет в каталоге.
-- `devlab_epic(id)`: статус эпика (`running`, `waiting_owner`, `done`), `question`, `current` (индекс
+- `devlab_epic(id)`: статус эпика (`running`, `waiting_owner`, `done`), `question`, `notes`, `current` (индекс
   первой незавершённой задачи) и по каждой задаче отметка: `job_id`, `job_status`, `outcome`
   (`done` / `failed` / `stopped` / пусто), `commit`, `marked` (время), `failures`. Эпик виден только
   своему клиенту.
+
+## Записка архитектора (2026-11-28)
+`devlab_epic_submit` принимает необязательную `notes` — записку архитектора эпику. Хаб хранит её
+в новом столбце `epics.notes` (миграция `ADD_NOTES_COLUMN`, как у других добавленных столбцов в
+`hub/store.py`), пока эпик идёт показывает в `devlab_epic` (поле `notes`) и стирает, когда эпик
+`done` или `stopped` (`_set_epic`). `replaces` без новой записки переносит записку старого эпика
+в новый (`mcp_tools.epic_submit` читает её до удаления старого); явная записка заменяет перенос.
+Эпик без записки работает как раньше.
 
 ## Как идёт эпик
 - Постановка создаёт ветку `epic/<id>` от `base_branch` прямо в bare-репозитории хаба
@@ -179,7 +187,8 @@
 - `HubEpics.stop` и `delete` останавливают задание одним путём (`_stop_current`).
 - MCP `devlab_epic_delete(id)` (только свой эпик) и `devlab_epic_submit(..., replaces=<id>)`: старый эпик
   удаляется только после того, как новый план прошёл проверку и эпик создан; отклонённый план старый эпик
-  не трогает.
+  не трогает. Без новой записки (`notes`) старая переносится в новый эпик (2026-11-28, см. «Записка
+  архитектора»).
 
 ## Задача разработчика — от поведения, тест только мерило (2026-11-27)
 Задачи эпиков писались целью «сделай tests/… зелёным», хаб дописывал «Красные тесты тестера, твоя цель

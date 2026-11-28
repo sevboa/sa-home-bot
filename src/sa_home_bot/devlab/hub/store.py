@@ -88,6 +88,8 @@ class HubStore:
             await self._db.conn.execute(
                 queue.OPEN_RUNNING_ACTIVE, (utc_now().isoformat(), protocol.STATUS_RUNNING)
             )
+        if not await self._has_column("epics", epics.NOTES_COLUMN):
+            await self._db.conn.execute(epics.ADD_NOTES_COLUMN)
         await self._db.conn.commit()
 
     async def _has_column(self, table: str, column: str) -> bool:
