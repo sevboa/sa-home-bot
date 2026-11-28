@@ -221,11 +221,16 @@ class FinishGuard:
                     ignored = [f"--ignore={path}" for path in own]
                     argv = [*spec.test_argv, *await self._skip_args(), *ignored]
                     result = await self._sandbox.exec(argv, spec.test_timeout_s)
-                    if not result.ok and not await self._red_only_on_base(result):
-                        failures.append(
-                            "тесты не зелёные:\n"
-                            + result.failure_summary(spec.output_chars, spec.test_timeout_s)
-                        )
+                    if not result.ok:
+                        blame_failures = await self._categorize_failures(result)
+                        if blame_failures is not None:
+                            if blame_failures:
+                                failures.append(blame_failures)
+                        else:
+                            failures.append(
+                                "тесты не зелёные:\n"
+                                + result.failure_summary(spec.output_chars, spec.test_timeout_s)
+                            )
                 if own and not failures:
                     await self._record_red(own)
                 failures += await self._checks()
@@ -234,6 +239,61 @@ class FinishGuard:
                 self._on_phase(False)
         return failures
 
+    async def _categorize_failures(self, result: ExecResult) -> str | None:
+        if result.timed_out or result.exit_code != PYTEST_FAILED_EXIT:
+            return None
+        ids = failed_test_ids(result.output)
+        if not ids or len(ids) != reported_failures(result.output):
+            return None
+
+        touched = set(await self._sandbox.changed_paths())
+        if any(test_id.split("::")[0] in touched for test_id in ids):
+            return None
+
+        spec = self._spec
+        unknown = [test_id for test_id in ids if test_id not in self._base_red]
+        if unknown:
+            argv = without_xdist([*spec.test_argv, *unknown])
+            base = await self._sandbox.exec_on_base(argv, spec.test_timeout_s)
+            if base is None or base.timed_out:
+                return None
+            if base.exit_code == PYTEST_FAILED_EXIT:
+                base_failed = set(failed_test_ids(base.output))
+            else:
+                base_failed = set()
+            self._base_red |= base_failed & set(unknown)
+        else:
+            base_failed = self._base_red
+
+        stranger = [test_id for test_id in ids if test_id in base_failed]
+        candidates = [test_id for test_id in ids if test_id not in base_failed]
+
+        mine: list[str] = []
+        flaky: list[str] = []
+        for test_id in candidates:
+            alone_argv = without_xdist([*spec.test_argv, test_id])
+            alone = await self._sandbox.exec(alone_argv, spec.narrow_test_timeout_s)
+            if alone.ok:
+                flaky.append(test_id)
+            else:
+                mine.append(test_id)
+
+        if mine:
+            self._excused = []
+        else:
+            self._excused = stranger
+        if not mine:
+            return ""
+
+        lines = ["тесты не зелёные:"]
+        if mine:
+            lines.append("Сломано твоей правкой: " + ", ".join(mine))
+        if stranger:
+            lines.append("Красные и на базе, не твои — не трогай: " + ", ".join(stranger))
+        if flaky:
+            lines.append("Нестабильные: " + ", ".join(flaky))
+        return "\n".join(lines)
+
     async def _skip_args(self) -> list[str]:
         existing = [
             path
@@ -241,28 +301,6 @@ class FinishGuard:
             if await self._sandbox.read_bytes(path) is not None
         ]
         return [f"--ignore={path}" for path in existing]
-
-    async def _red_only_on_base(self, result: ExecResult) -> bool:
-        if result.timed_out or result.exit_code != PYTEST_FAILED_EXIT:
-            return False
-        ids = failed_test_ids(result.output)
-        if not ids or len(ids) != reported_failures(result.output):
-            return False
-        touched = set(await self._sandbox.changed_paths())
-        if any(test_id.split("::")[0] in touched for test_id in ids):
-            return False
-        unknown = [test_id for test_id in ids if test_id not in self._base_red]
-        if unknown:
-            spec = self._spec
-            argv = without_xdist([*spec.test_argv, *unknown])
-            base = await self._sandbox.exec_on_base(argv, spec.test_timeout_s)
-            if base is None or base.timed_out or base.exit_code != PYTEST_FAILED_EXIT:
-                return False
-            self._base_red |= set(failed_test_ids(base.output)) & set(unknown)
-        if not all(test_id in self._base_red for test_id in ids):
-            return False
-        self._excused = ids
-        return True
 
     async def verify_step(self) -> list[str]:
         spec = self._spec
