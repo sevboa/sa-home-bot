@@ -209,6 +209,7 @@ LIVE_VIEW_FIELDS = (
     FIELD_FOLDS,
 )
 PHASE_FINISH_TESTS = "finish_tests"
+PHASE_MODEL_WAIT = "model_wait"
 FIELD_LIMITS = "limits"
 FIELD_OK = "ok"
 FIELD_NAME = "name"

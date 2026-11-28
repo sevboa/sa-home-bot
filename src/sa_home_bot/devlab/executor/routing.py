@@ -179,6 +179,7 @@ class FailoverChat:
         silence_wait_s: float = SILENCE_WAIT_S,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         silence: SilenceWatch | None = None,
+        on_wait: Callable[[bool], None] | None = None,
     ) -> None:
         self._silence = silence
         self._catalog = catalog
@@ -189,6 +190,7 @@ class FailoverChat:
         self._retry_max_s = retry_max_s
         self._silence_wait_s = silence_wait_s
         self._sleep = sleep
+        self._on_wait = on_wait
         self._preferred: str | None = None
 
     async def complete(
@@ -237,7 +239,11 @@ class FailoverChat:
                 self._preferred = entry.gateway
                 return price_reply(entry, reply)
             if silent:
+                if self._on_wait is not None:
+                    self._on_wait(True)
                 await self._sleep(self._silence_wait_s)
+                if self._on_wait is not None:
+                    self._on_wait(False)
                 continue
             attempt += 1
         assert last is not None
