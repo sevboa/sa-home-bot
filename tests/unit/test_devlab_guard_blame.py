@@ -4,7 +4,7 @@ import sys
 
 import pytest
 
-from sa_home_bot.devlab.agent.guard import FinishGuard
+from sa_home_bot.devlab.agent.guard import RERUN_MAX_IDS, FinishGuard
 from sa_home_bot.devlab.agent.sandbox import ExecResult, LocalSandbox
 from sa_home_bot.devlab.agent.spec import AgentSpec
 
@@ -13,6 +13,10 @@ MINE_ID = "tests/unit/test_blame_mine.py::test_mine"
 STRANGER_ID = "tests/unit/test_blame_stranger.py::test_stranger"
 FLAKY_ID = "tests/unit/test_blame_flaky.py::test_flaky"
 GREEN_PASS = "1 passed in 1s"
+SPEC = AgentSpec(test_argv=PYTEST_ARGV)
+MANY_IDS = tuple(
+    f"tests/unit/test_blame_many_{index}.py::test_many" for index in range(1, 7)
+)
 
 
 def failed_out(ids, passed=0):
@@ -25,7 +29,7 @@ def passed_base(count):
     return ExecResult(0, f"{count} passed in 1s")
 
 
-def refusal(mine, stranger, flaky):
+def refusal(mine, stranger, flaky, full):
     lines = ["тесты не зелёные:"]
     if mine:
         lines.append("Сломано твоей правкой: " + ", ".join(mine))
@@ -33,6 +37,7 @@ def refusal(mine, stranger, flaky):
         lines.append("Красные и на базе, не твои — не трогай: " + ", ".join(stranger))
     if flaky:
         lines.append("Нестабильные: " + ", ".join(flaky))
+    lines.append(full.failure_summary(SPEC.output_chars, SPEC.test_timeout_s))
     return "\n".join(lines)
 
 
@@ -104,6 +109,15 @@ class BlameSandbox(LocalSandbox):
             (),
             (FLAKY_ID,),
         ),
+        (
+            MANY_IDS,
+            passed_base(len(MANY_IDS)),
+            {},
+            (),
+            MANY_IDS,
+            (),
+            (),
+        ),
     ],
 )
 async def test_verify_green_blames_full_run_failures(
@@ -114,8 +128,10 @@ async def test_verify_green_blames_full_run_failures(
     )
     guard = FinishGuard(sandbox, AgentSpec(test_argv=PYTEST_ARGV))
     failures = await guard.verify_green()
-    assert failures == ([refusal(mine, stranger, flaky)] if mine else [])
+    full = ExecResult(1, failed_out(full_ids))
+    assert failures == ([refusal(mine, stranger, flaky, full)] if mine else [])
     assert guard.excused == ([] if mine else list(stranger))
     assert sandbox.base_calls_ids == [list(full_ids)]
     candidates = [test_id for test_id in full_ids if test_id not in base_failed]
-    assert sandbox.exec_calls_ids == [[]] + [[test_id] for test_id in candidates]
+    alone_calls = [] if len(candidates) > RERUN_MAX_IDS else [[tid] for tid in candidates]
+    assert sandbox.exec_calls_ids == [[]] + alone_calls

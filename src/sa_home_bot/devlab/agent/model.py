@@ -259,4 +259,6 @@ def parse_reply(data: Any, step: int = 0) -> ModelReply:
     raise failure
 
 
-ModelFactory = Callable[[str, str, str, str | None], ChatModel]
+ModelFactory = Callable[
+    [str, str, str, str | None, Callable[[bool], None] | None], ChatModel
+]
