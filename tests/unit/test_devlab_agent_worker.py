@@ -89,12 +89,14 @@ def make_worker(
     slots=None,
     specs_dir=None,
     profiles=None,
+    factory=None,
 ) -> AgentWorker:
     hub = hub_class(env.hub_url, env.executor_token)
     env.hubs.append(hub)
     return AgentWorker(
         hub,
-        lambda model_name, job_id, style="cb_v3", reminder=None: model,
+        factory
+        or (lambda model_name, job_id, style="cb_v3", reminder=None, on_wait=None: model),
         sandboxes or (lambda request: LocalSandbox(request.workdir, request.baseline)),
         AgentSettings(
             hub_url=env.hub_url,
@@ -547,7 +549,7 @@ async def test_profile_fields_reach_toolbox_spec(
         },
     )
     styles = []
-    worker._models = lambda name, jid, style, reminder: styles.append(style) or model
+    worker._models = lambda name, jid, style, reminder, on_wait=None: styles.append(style) or model
     monkeypatch.setattr(agent_worker_module, "AgentLoop", CaptureLoop)
 
     assert await worker.claim_once()
@@ -577,7 +579,7 @@ async def test_profile_intro_and_reminder_files_replace_code_mode_texts(env):
         },
     )
     reminders = []
-    worker._models = lambda name, jid, style, rem: reminders.append(rem) or model
+    worker._models = lambda name, jid, style, rem, on_wait=None: reminders.append(rem) or model
 
     assert await worker.claim_once()
 

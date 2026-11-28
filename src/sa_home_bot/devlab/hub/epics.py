@@ -17,6 +17,7 @@ from sa_home_bot.devlab.hub.epic_plan import (
     PlanTask,
     check_plan,
     later_test_files,
+    neighbors_note,
     parse_red_tests,
     red_tests_note,
     tester_locked_files,
@@ -432,13 +433,17 @@ class HubEpics:
     async def _enqueue(self, epic: Epic, task: EpicTask, tasks: Sequence[EpicTask]) -> None:
         is_tester = task.profile == protocol.PROFILE_TESTER
         red = [] if is_tester else await self._red_tests_before(task, tasks)
+        plan_tasks = [
+            PlanTask(t.title, t.task, t.model, t.profile, t.paths, t.depends_on) for t in tasks
+        ]
+        extra = neighbors_note(plan_tasks, task.idx) if is_tester else ""
         async with self._db.transaction() as conn:
             job = await HubQueue._insert_agent_job(
                 conn,
                 epic.client,
                 epic.project,
                 task.model,
-                task.task + red_tests_note(red),
+                task.task + red_tests_note(red) + extra,
                 epic.branch,
                 0,
                 task.profile,

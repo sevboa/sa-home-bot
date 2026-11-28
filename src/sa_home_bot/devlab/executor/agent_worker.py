@@ -567,7 +567,18 @@ class AgentWorker(WorkerLoops):
         limits = self._limits_for(spend, entries, profile)
         spend.set_context_limit(limits.context_tokens)
         loop = AgentLoop(
-            MeteredChat(self._models(job.model, job.id, spec.chat_style, reminder_text), spend),
+            MeteredChat(
+                self._models(
+                    job.model,
+                    job.id,
+                    spec.chat_style,
+                    reminder_text,
+                    lambda active: self._set_phase(
+                        job.id, protocol.PHASE_MODEL_WAIT if active else None
+                    ),
+                ),
+                spend,
+            ),
             ToolBox(
                 sandbox,
                 spec,

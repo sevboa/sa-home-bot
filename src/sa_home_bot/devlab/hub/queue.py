@@ -1217,7 +1217,8 @@ class HubQueue:
     async def note_live(self, live: Any, now: datetime | None = None) -> None:
         if not isinstance(live, dict):
             return
-        stamp = (now or utc_now()).isoformat()
+        now = now or utc_now()
+        stamp = now.isoformat()
         async with self._tx() as conn:
             for job_id, entry in live.items():
                 if not isinstance(entry, dict):
@@ -1225,6 +1226,38 @@ class HubQueue:
                 cur = await conn.execute("SELECT 1 FROM jobs WHERE id = ?", (job_id,))
                 if await cur.fetchone() is None:
                     continue
+                cur = await conn.execute(
+                    "SELECT data FROM job_live WHERE job_id = ?", (job_id,)
+                )
+                row = await cur.fetchone()
+                prev_phase = None
+                if row:
+                    prev_data = json.loads(row["data"])
+                    prev_phase = prev_data.get(protocol.FIELD_PHASE)
+                new_phase = entry.get(protocol.FIELD_PHASE)
+                if new_phase != prev_phase:
+                    cur = await conn.execute(
+                        "SELECT status, active_seconds, active_since FROM jobs WHERE id = ?",
+                        (job_id,),
+                    )
+                    job_row = await cur.fetchone()
+                    if job_row and job_row["status"] == protocol.STATUS_RUNNING:
+                        if new_phase == protocol.PHASE_MODEL_WAIT:
+                            if job_row["active_since"]:
+                                elapsed = (
+                                    now - datetime.fromisoformat(job_row["active_since"])
+                                ).total_seconds()
+                                active_seconds = job_row["active_seconds"] + max(0.0, elapsed)
+                                await conn.execute(
+                                    "UPDATE jobs SET active_seconds = ?, active_since = NULL "
+                                    "WHERE id = ?",
+                                    (active_seconds, job_id),
+                                )
+                        elif prev_phase == protocol.PHASE_MODEL_WAIT:
+                            await conn.execute(
+                                "UPDATE jobs SET active_since = ? WHERE id = ?",
+                                (now.isoformat(), job_id),
+                            )
                 data = {key: entry[key] for key in LIVE_KEYS if key in entry}
                 await conn.execute(
                     "INSERT INTO job_live (job_id, data, changed) VALUES (?, ?, ?)"
