@@ -676,16 +676,6 @@ def _changed(relative, data):
         return True
 
 
-_STATE = {
-    "green": None,
-    "reads": 0,
-    "drafted": False,
-    "depth": 0,
-    "max_test_funcs": 0,
-    "owned_test_files": set(),
-}
-
-
 def _count_test_funcs(path, data=None):
     try:
         if data is not None:
@@ -719,7 +709,6 @@ def _store(relative, data):
     drafted_now = False
     if needs_tests and is_test_file:
         _STATE["owned_test_files"].add(relative)
-        # Count test funcs in the new data for this file, and from disk for others
         total = 0
         for f in _STATE["owned_test_files"]:
             if f == relative:
@@ -740,6 +729,7 @@ def _store(relative, data):
         os.makedirs(parent, exist_ok=True)
     with _real_open(relative, "wb") as handle:
         handle.write(data)
+
 
 def _check_comments(relative, before, after):
     if not relative.endswith(".py") or not relative.startswith(("src/", "tests/")):
