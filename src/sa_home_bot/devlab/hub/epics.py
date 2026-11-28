@@ -12,7 +12,7 @@ import aiosqlite
 
 from sa_home_bot.db.connection import Database
 from sa_home_bot.devlab import protocol
-from sa_home_bot.devlab.hub import repos
+from sa_home_bot.devlab.hub import joblogs, repos
 from sa_home_bot.devlab.hub.epic_plan import (
     PlanTask,
     check_plan,
@@ -59,6 +59,8 @@ CREATE TABLE IF NOT EXISTS epic_tasks (
     commit_sha TEXT NOT NULL DEFAULT '',
     marked TEXT,
     failures INTEGER NOT NULL DEFAULT 0,
+    architect_job_id TEXT,
+    architect_answers INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (epic_id, idx)
 );
 """
@@ -69,6 +71,13 @@ OUTCOME_STOPPED = "stopped"
 EPIC_ID_ATTEMPTS = 20
 NOTES_COLUMN = "notes"
 ADD_NOTES_COLUMN = "ALTER TABLE epics ADD COLUMN notes TEXT NOT NULL DEFAULT ''"
+EPIC_TASKS_COLUMNS = (
+    ("architect_job_id", "architect_job_id TEXT"),
+    ("architect_answers", "architect_answers INTEGER NOT NULL DEFAULT 0"),
+)
+ADD_EPIC_TASKS_COLUMNS = tuple(
+    (name, f"ALTER TABLE epic_tasks ADD COLUMN {column}") for name, column in EPIC_TASKS_COLUMNS
+)
 
 
 @dataclass(frozen=True)
@@ -85,6 +94,8 @@ class EpicTask:
     commit: str
     marked: str | None
     failures: int
+    architect_job_id: str | None
+    architect_answers: int
 
 
 @dataclass(frozen=True)
@@ -119,6 +130,8 @@ def _epic_task(row: aiosqlite.Row) -> EpicTask:
         commit=row["commit_sha"],
         marked=row["marked"],
         failures=row["failures"],
+        architect_job_id=row["architect_job_id"],
+        architect_answers=row["architect_answers"],
     )
 
 
@@ -171,6 +184,29 @@ def parse_tasks(raw: Sequence[Any]) -> list[PlanTask]:
     if reasons:
         raise HubError("план отклонён:\n- " + "\n- ".join(reasons))
     return tasks
+
+
+def architect_task_text(
+    epic: Epic, task: EpicTask, tasks: Sequence[EpicTask], job: Job, reason: str, tail: str
+) -> str:
+    lines = [
+        f"Эпик {epic.id}, задача {task.idx} ({task.title}), задание {job.id}",
+        "",
+        reason,
+        "",
+        f"Заметка владельца: {epic.notes}",
+        "",
+        "План эпика:",
+    ]
+    lines += [f"- {t.title}" for t in tasks]
+    lines += [
+        "",
+        "Текущая задача:",
+        task.task,
+        "",
+        tail,
+    ]
+    return "\n".join(lines)
 
 
 class HubEpics:
@@ -297,6 +333,8 @@ class HubEpics:
                     "commit": t.commit,
                     "marked": t.marked,
                     "failures": t.failures,
+                    "architect_job_id": t.architect_job_id,
+                    "architect_answers": t.architect_answers,
                 }
                 for t in tasks
             ],
@@ -355,7 +393,14 @@ class HubEpics:
                         {protocol.PAYLOAD_TEXT: "Продолжение по слову владельца."},
                         observe=False,
                     )
-                await self._update_task(epic_id, current.idx, outcome="", marked=None, failures=0)
+                await self._update_task(
+                    epic_id,
+                    current.idx,
+                    outcome="",
+                    marked=None,
+                    failures=0,
+                    architect_job_id=None,
+                )
             await self._set_epic(epic_id, protocol.EPIC_RUNNING)
             await self._advance(epic_id)
             status = (await self._load(epic_id)).status
@@ -395,13 +440,13 @@ class HubEpics:
 
     async def sync(self, job_id: str) -> None:
         cur = await self._db.conn.execute(
-            "SELECT epic_id FROM epic_tasks WHERE job_id = ?", (job_id,)
+            "SELECT epic_id, architect_job_id FROM epic_tasks WHERE job_id = ?", (job_id,)
         )
         row = await cur.fetchone()
         if row is None:
             return
         async with self._lock:
-            await self._advance(row["epic_id"])
+            await self._advance(row["epic_id"], row["architect_job_id"])
 
     async def resume_all(self) -> None:
         cur = await self._db.conn.execute(
@@ -410,7 +455,7 @@ class HubEpics:
         )
         async with self._lock:
             for row in await cur.fetchall():
-                await self._advance(row["id"])
+                await self._advance(row["id"], None)
 
     async def _set_epic(
         self, epic_id: str, status: str, question: str = "", finished: str | None = None
@@ -434,6 +479,10 @@ class HubEpics:
                 f"UPDATE epic_tasks SET {columns} WHERE epic_id = ? AND idx = ?",
                 (*fields.values(), epic_id, idx),
             )
+
+    async def _epic_tasks_columns(self) -> list[str]:
+        cur = await self._db.conn.execute("PRAGMA table_info(epic_tasks)")
+        return [row["name"] for row in await cur.fetchall()]
 
     async def _red_tests_before(self, task: EpicTask, tasks: Sequence[EpicTask]) -> list[str]:
         red: list[str] = []
@@ -474,6 +523,74 @@ class HubEpics:
                 (job.id, epic.id, task.idx),
             )
 
+    async def _job_tail(self, job: Job) -> str:
+        steps = await joblogs.read_tail(
+            self._queue.logs_root,
+            job.id,
+            protocol.LOG_FILE_STEPS,
+            protocol.EPIC_ARCHITECT_TAIL_BYTES,
+        )
+        text = steps[0] if steps else ""
+        lines = text.splitlines() if text else []
+        if len(lines) > protocol.EPIC_ARCHITECT_TAIL_STEPS:
+            lines = lines[-protocol.EPIC_ARCHITECT_TAIL_STEPS :]
+        tail = "\n".join(lines[-protocol.EPIC_ARCHITECT_TAIL_LINES :])
+        return tail[-protocol.EPIC_ARCHITECT_TAIL_CHARS:]
+
+    async def _architect_job(
+        self, epic: Epic, task: EpicTask, tasks, job: Job, reason: str
+    ) -> None:
+        tail = await self._job_tail(job)
+        async with self._db.transaction() as conn:
+            arch = await HubQueue._insert_agent_job(
+                conn,
+                epic.client,
+                epic.project,
+                task.model,
+                architect_task_text(epic, task, tasks, job, reason, tail),
+                epic.branch,
+                0,
+                protocol.PROFILE_ARCHITECT_ANSWER,
+                protocol.PURPOSE_DEV,
+                executor=job.executor,
+                extra_params={
+                    protocol.PARAM_EPIC: epic.id,
+                    protocol.PARAM_EPIC_INDEX: task.idx,
+                    protocol.PARAM_ARCHITECT_ANSWERS: task.architect_answers,
+                },
+            )
+            await conn.execute(
+                "UPDATE epic_tasks SET architect_job_id = ? WHERE epic_id = ? AND idx = ?",
+                (arch.id, epic.id, task.idx),
+            )
+
+    async def _architect_done(self, epic: Epic, task: EpicTask, job: Job, arch_id: str) -> None:
+        message = await self._queue.last_message(arch_id, protocol.MSG_DONE)
+        summary = message.payload.get(protocol.PAYLOAD_SUMMARY) if message else None
+        if not isinstance(summary, str):
+            return
+        answers = task.architect_answers + 1
+        if job.status == protocol.STATUS_WAITING_OWNER:
+            await self._update_task(
+                epic.id, task.idx, architect_answers=answers, architect_job_id=None
+            )
+            await self._queue.post_from_client(
+                job.client,
+                job.id,
+                protocol.MSG_ANSWER,
+                {protocol.PAYLOAD_TEXT: summary},
+                observe=False,
+            )
+            return
+        if job.status in (protocol.STATUS_FAILED, protocol.STATUS_STOPPED):
+            await self._update_task(epic.id, task.idx, architect_answers=answers)
+            await self._wait(epic, job, summary)
+            return
+        await self._update_task(epic.id, task.idx, architect_answers=answers, architect_job_id=None)
+
+    async def _architect_failed(self, epic: Epic, task: EpicTask, tasks, job: Job) -> None:
+        return await self._react(epic, task, tasks, job, architect=False)
+
     async def _wait(self, epic: Epic, job: Job, question: str) -> None:
         if epic.status == protocol.EPIC_WAITING_OWNER and epic.question == question:
             return
@@ -484,7 +601,7 @@ class HubEpics:
             {protocol.PAYLOAD_TEXT: question, protocol.PARAM_EPIC: epic.id},
         )
 
-    async def _advance(self, epic_id: str) -> None:
+    async def _advance(self, epic_id: str, trigger: str | None = None) -> None:
         while True:
             epic = await self._load(epic_id)
             if epic.status == protocol.EPIC_DONE:
@@ -500,11 +617,26 @@ class HubEpics:
                 await self._enqueue(epic, current, tasks)
                 return
             job = await self._queue.get_job(current.job_id)
+            if trigger == current.architect_job_id:
+                if job.status in (
+                    protocol.STATUS_QUEUED,
+                    protocol.STATUS_RUNNING,
+                    protocol.STATUS_WAITING_OWNER,
+                ):
+                    return
+                if job.status == protocol.STATUS_DONE:
+                    await self._architect_done(epic, current, job, trigger)
+                    fresh = next(t for t in await self._tasks(epic_id) if t.idx == current.idx)
+                    if fresh.architect_job_id != trigger:
+                        return
+                    continue
+                await self._architect_failed(epic, current, tasks, job)
+                return
             if job.status == protocol.STATUS_DONE:
                 if not await self._merge(epic, current, job):
                     return
                 continue
-            await self._react(epic, current, job)
+            await self._react(epic, current, tasks, job)
             return
 
     async def _merge(self, epic: Epic, task: EpicTask, job: Job) -> bool:
@@ -536,17 +668,35 @@ class HubEpics:
             await self._set_epic(epic.id, protocol.EPIC_RUNNING)
         return True
 
-    async def _react(self, epic: Epic, task: EpicTask, job: Job) -> None:
+    async def _react(
+        self, epic: Epic, task: EpicTask, tasks, job: Job, architect: bool = True
+    ) -> None:
         if job.status in (
             protocol.STATUS_QUEUED,
             protocol.STATUS_RUNNING,
             protocol.STATUS_WAITING_OWNER,
         ):
+            if job.status == protocol.STATUS_WAITING_OWNER:
+                msg = await self._queue.last_message(job.id, protocol.MSG_QUESTION)
+                text = msg.payload.get(protocol.PAYLOAD_TEXT, "") if msg else ""
+                if (
+                    architect
+                    and epic.notes
+                    and task.architect_answers < protocol.EPIC_MAX_ARCHITECT_ANSWERS
+                    and task.architect_job_id is None
+                ):
+                    await self._architect_job(epic, task, tasks, job, text)
+                elif not architect:
+                    await self._wait(epic, job, text)
+            if task.architect_job_id and job.status != protocol.STATUS_WAITING_OWNER:
+                await self._update_task(epic.id, task.idx, architect_job_id=None)
             if task.outcome:
                 await self._update_task(epic.id, task.idx, outcome="", marked=None)
             if epic.status == protocol.EPIC_WAITING_OWNER:
                 await self._update_task(epic.id, task.idx, failures=0)
                 await self._set_epic(epic.id, protocol.EPIC_RUNNING)
+            return
+        if architect and task.architect_job_id is not None:
             return
         outcome = OUTCOME_FAILED if job.status == protocol.STATUS_FAILED else OUTCOME_STOPPED
         failures = task.failures
@@ -560,10 +710,26 @@ class HubEpics:
                 marked=utc_now().isoformat(),
             )
         number = f"Эпик {epic.id}, задача {task.idx} ({task.title}), задание {job.id}"
+        stop_text = f"{number}: остановлено. Верни в очередь (devlab_resume) или правь план."
+        failure_text = (
+            f"{number}: провал {failures} раз подряд. Остальные задачи не стартуют: "
+            "смени модель или поправь задачу и верни задание (devlab_resume)."
+        )
+        allowed = (
+            architect
+            and epic.notes
+            and task.architect_answers < protocol.EPIC_MAX_ARCHITECT_ANSWERS
+            and task.architect_job_id is None
+        )
+        if allowed:
+            if outcome == OUTCOME_STOPPED:
+                reason = stop_text
+            else:
+                reason = failure_text
+            await self._architect_job(epic, task, tasks, job, reason)
+            return
         if outcome == OUTCOME_STOPPED:
-            await self._wait(
-                epic, job, f"{number}: остановлено. Верни в очередь (devlab_resume) или правь план."
-            )
+            await self._wait(epic, job, stop_text)
         elif failures < protocol.EPIC_MAX_TASK_FAILURES:
             await self._queue.post_from_client(
                 job.client,
@@ -574,9 +740,4 @@ class HubEpics:
             )
             await self._update_task(epic.id, task.idx, outcome="", marked=None)
         else:
-            await self._wait(
-                epic,
-                job,
-                f"{number}: провал {failures} раз подряд. Остальные задачи не стартуют: "
-                "смени модель или поправь задачу и верни задание (devlab_resume).",
-            )
+            await self._wait(epic, job, failure_text)

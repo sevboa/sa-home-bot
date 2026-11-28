@@ -90,6 +90,9 @@ class HubStore:
             )
         if not await self._has_column("epics", epics.NOTES_COLUMN):
             await self._db.conn.execute(epics.ADD_NOTES_COLUMN)
+        for name, statement in epics.ADD_EPIC_TASKS_COLUMNS:
+            if not await self._has_column("epic_tasks", name):
+                await self._db.conn.execute(statement)
         await self._db.conn.commit()
 
     async def _has_column(self, table: str, column: str) -> bool:
