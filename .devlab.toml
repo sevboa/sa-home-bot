@@ -24,8 +24,6 @@ allowed_commands = [
     "ruff check",
     "ruff format",
     "python -m pytest",
-    "git diff",
-    "git status",
 ]
 forbidden_paths = [".devlab.toml", "CLAUDE.md", "pyproject.toml", "deploy/"]
 secret_paths = [".env", "config.toml", "config.toml.*", "instances/*", "*.sqlite", "data/"]
