@@ -21,6 +21,7 @@ from sa_home_bot.devlab.protocol import RED_TESTS_ITEM, RED_TESTS_MARKER, TASK_L
 VERDICT_ACCEPTED = "ВЕРДИКТ: принято"
 VERDICT_REWORK = "ВЕРДИКТ: доработать"
 PYTEST_FAILED_EXIT = 1
+RERUN_MAX_IDS = 5
 BASE_RED_NOTE = "красные на базе, не блокируют: {tests}"
 PhaseListener = Callable[[bool], None]
 PLANS_DIR = "plans/"
@@ -270,13 +271,16 @@ class FinishGuard:
 
         mine: list[str] = []
         flaky: list[str] = []
-        for test_id in candidates:
-            alone_argv = without_xdist([*spec.test_argv, test_id])
-            alone = await self._sandbox.exec(alone_argv, spec.narrow_test_timeout_s)
-            if alone.ok:
-                flaky.append(test_id)
-            else:
-                mine.append(test_id)
+        if len(candidates) > RERUN_MAX_IDS:
+            mine = candidates
+        else:
+            for test_id in candidates:
+                alone_argv = without_xdist([*spec.test_argv, test_id])
+                alone = await self._sandbox.exec(alone_argv, spec.narrow_test_timeout_s)
+                if alone.ok:
+                    flaky.append(test_id)
+                else:
+                    mine.append(test_id)
 
         if mine:
             self._excused = []
@@ -292,6 +296,7 @@ class FinishGuard:
             lines.append("Красные и на базе, не твои — не трогай: " + ", ".join(stranger))
         if flaky:
             lines.append("Нестабильные: " + ", ".join(flaky))
+        lines.append(result.failure_summary(spec.output_chars, spec.test_timeout_s))
         return "\n".join(lines)
 
     async def _skip_args(self) -> list[str]:
