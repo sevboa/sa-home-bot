@@ -246,7 +246,14 @@ for _path in (os.path.join(_ROOT, "src"), _ROOT):
 _real_popen_init = subprocess.Popen.__init__
 _real_open = builtins.open
 _BACKUPS = {}
-_STATE = {"green": None, "reads": 0, "drafted": False, "depth": 0}
+_STATE = {
+    "green": None,
+    "reads": 0,
+    "drafted": False,
+    "depth": 0,
+    "max_test_funcs": 0,
+    "owned_test_files": set(),
+}
 
 
 def _forbidden(*args, **kwargs):
@@ -669,20 +676,70 @@ def _changed(relative, data):
         return True
 
 
+_STATE = {
+    "green": None,
+    "reads": 0,
+    "drafted": False,
+    "depth": 0,
+    "max_test_funcs": 0,
+    "owned_test_files": set(),
+}
+
+
+def _count_test_funcs(path, data=None):
+    try:
+        if data is not None:
+            text = data.decode()
+        else:
+            text = _text(path)
+        tree = ast.parse(text, filename=path)
+        count = 0
+        for node in ast.walk(tree):
+            if (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and node.name.startswith("test_")):
+                count += 1
+        return count
+    except (SyntaxError, OSError, EditError, UnicodeDecodeError):
+        return 0
+
+
 def _store(relative, data):
     if data and not data.endswith(b"\n") and b"\0" not in data:
         crlf = b"\r\n" in data and b"\n" not in data.replace(b"\r\n", b"")
         data += b"\r\n" if crlf else b"\n"
     _backup(relative)
-    if _changed(relative, data):
+    content_changed = _changed(relative, data)
+    needs_tests = _CONFIG.get("draft_needs_tests", False)
+    is_test_file = relative.startswith("tests/") and (
+        relative.endswith(".py") and (
+            os.path.basename(relative).startswith("test_")
+            or os.path.basename(relative).endswith("_test.py")
+        )
+    )
+    drafted_now = False
+    if needs_tests and is_test_file:
+        _STATE["owned_test_files"].add(relative)
+        # Count test funcs in the new data for this file, and from disk for others
+        total = 0
+        for f in _STATE["owned_test_files"]:
+            if f == relative:
+                total += _count_test_funcs(f, data)
+            else:
+                total += _count_test_funcs(f)
+        if total > _STATE["max_test_funcs"]:
+            _STATE["max_test_funcs"] = total
+            _STATE["reads"] = 0
+            drafted_now = True
+    elif not needs_tests and content_changed:
         _STATE["reads"] = 0
-    _STATE["drafted"] = True
+        drafted_now = True
+    if drafted_now:
+        _STATE["drafted"] = True
     parent = os.path.dirname(relative)
     if parent:
         os.makedirs(parent, exist_ok=True)
     with _real_open(relative, "wb") as handle:
         handle.write(data)
-
 
 def _check_comments(relative, before, after):
     if not relative.endswith(".py") or not relative.startswith(("src/", "tests/")):
