@@ -440,13 +440,16 @@ class HubEpics:
 
     async def sync(self, job_id: str) -> None:
         cur = await self._db.conn.execute(
-            "SELECT epic_id, architect_job_id FROM epic_tasks WHERE job_id = ?", (job_id,)
+            "SELECT epic_id, job_id, architect_job_id FROM epic_tasks"
+            " WHERE job_id = ? OR architect_job_id = ?",
+            (job_id, job_id),
         )
         row = await cur.fetchone()
         if row is None:
             return
+        trigger = None if row["job_id"] == job_id else row["architect_job_id"]
         async with self._lock:
-            await self._advance(row["epic_id"], row["architect_job_id"])
+            await self._advance(row["epic_id"], trigger)
 
     async def resume_all(self) -> None:
         cur = await self._db.conn.execute(
@@ -524,7 +527,7 @@ class HubEpics:
             )
 
     async def _job_tail(self, job: Job) -> str:
-        steps = await joblogs.read_tail(
+        steps = joblogs.read_tail(
             self._queue.logs_root,
             job.id,
             protocol.LOG_FILE_STEPS,
@@ -617,14 +620,11 @@ class HubEpics:
                 await self._enqueue(epic, current, tasks)
                 return
             job = await self._queue.get_job(current.job_id)
-            if trigger == current.architect_job_id:
-                if job.status in (
-                    protocol.STATUS_QUEUED,
-                    protocol.STATUS_RUNNING,
-                    protocol.STATUS_WAITING_OWNER,
-                ):
+            if trigger and trigger == current.architect_job_id:
+                arch = await self._queue.get_job(trigger)
+                if arch.status in (protocol.STATUS_QUEUED, protocol.STATUS_RUNNING):
                     return
-                if job.status == protocol.STATUS_DONE:
+                if arch.status == protocol.STATUS_DONE:
                     await self._architect_done(epic, current, job, trigger)
                     fresh = next(t for t in await self._tasks(epic_id) if t.idx == current.idx)
                     if fresh.architect_job_id != trigger:
@@ -721,16 +721,13 @@ class HubEpics:
             and task.architect_answers < protocol.EPIC_MAX_ARCHITECT_ANSWERS
             and task.architect_job_id is None
         )
-        if allowed:
-            if outcome == OUTCOME_STOPPED:
-                reason = stop_text
-            else:
-                reason = failure_text
-            await self._architect_job(epic, task, tasks, job, reason)
-            return
         if outcome == OUTCOME_STOPPED:
+            if allowed:
+                await self._architect_job(epic, task, tasks, job, stop_text)
+                return
             await self._wait(epic, job, stop_text)
-        elif failures < protocol.EPIC_MAX_TASK_FAILURES:
+            return
+        if failures < protocol.EPIC_MAX_TASK_FAILURES:
             await self._queue.post_from_client(
                 job.client,
                 job.id,
@@ -739,5 +736,8 @@ class HubEpics:
                 observe=False,
             )
             await self._update_task(epic.id, task.idx, outcome="", marked=None)
-        else:
-            await self._wait(epic, job, failure_text)
+            return
+        if allowed:
+            await self._architect_job(epic, task, tasks, job, failure_text)
+            return
+        await self._wait(epic, job, failure_text)

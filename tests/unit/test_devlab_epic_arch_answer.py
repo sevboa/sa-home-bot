@@ -147,7 +147,7 @@ async def test_question_event_goes_to_architect_with_note(store):
     await write_log(store, job.id, LOG_LINE)
     await ask_question(store, job.id, QUESTION)
     assert (await store.epics.view(CLIENT, view["id"]))["status"] == S.EPIC_RUNNING
-    assert job.status == S.STATUS_WAITING_OWNER
+    assert (await store.queue.get_job(job.id)).status == S.STATUS_WAITING_OWNER
     architects = await architect_jobs(store)
     assert len(architects) == 1
     arch = architects[0]

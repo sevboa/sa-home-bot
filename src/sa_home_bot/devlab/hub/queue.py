@@ -815,6 +815,12 @@ class HubQueue:
                         f"задание {job_id} ({job.kind}, {job.status}): {kind} недопустим"
                     )
                 kind, payload = await self._requeue(conn, job, payload)
+            elif (
+                kind == protocol.MSG_DONE
+                and job.status == protocol.STATUS_QUEUED
+                and job.params.get(protocol.PARAM_PROFILE) == protocol.PROFILE_ARCHITECT_ANSWER
+            ):
+                await self._set_status(conn, job, protocol.STATUS_DONE)
             elif not (
                 (
                     kind == protocol.MSG_STOPPED
