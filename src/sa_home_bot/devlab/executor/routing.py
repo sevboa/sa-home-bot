@@ -267,6 +267,7 @@ class GatewayModels:
         job_id: str,
         prompt_style: str = DEFAULT_STYLE,
         reminder: str | None = None,
+        on_wait: Callable[[bool], None] | None = None,
     ) -> ChatModel:
         if self._session is None:
             self._session = aiohttp.ClientSession()
@@ -283,7 +284,7 @@ class GatewayModels:
                 reminder=reminder,
             )
 
-        return FailoverChat(self._catalog, make, model, silence=self._silence)
+        return FailoverChat(self._catalog, make, model, silence=self._silence, on_wait=on_wait)
 
     async def close(self) -> None:
         if self._session is not None:
