@@ -162,6 +162,17 @@ def _test_reasons(tasks: Sequence[PlanTask], existing: Collection[str]) -> list[
     return reasons
 
 
+def neighbors_note(tasks: Sequence[PlanTask], index: int) -> str:
+    if len(tasks) <= 1:
+        return ""
+    lines = ["**Остальные задачи эпика:**"]
+    for i, t in enumerate(tasks):
+        if i == index:
+            continue
+        lines.append(f"- задача {i} ({t.title or 'без названия'}): {t.task}")
+    return "\n\n" + "\n".join(lines) + "\n"
+
+
 def check_plan(tasks: Sequence[PlanTask], existing_tests: Collection[str] = ()) -> list[str]:
     return [
         *_length_reasons(tasks),
