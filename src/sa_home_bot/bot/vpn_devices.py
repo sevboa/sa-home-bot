@@ -345,6 +345,7 @@ def card_text(
     now: datetime | None = None,
     tz: tzinfo | None = None,
     has_page: bool = False,
+    link: str | None = None,
 ) -> str:
     now = now or datetime.now(UTC)
     countries = countries_of(servers)
@@ -371,6 +372,8 @@ def card_text(
         ):
             tail = " · ⚠️ сервер сейчас может не работать"
         lines.append(f"{where} {name} — {conn_status(conn, tz=tz)}{tail}")
+    if link:
+        lines += ["", f"🔗 {html.escape(link)}"]
     if device.legacy_awg_nodes():
         lines.append("")
         lines.extend(legacy_awg_hint(device, countries, has_page))

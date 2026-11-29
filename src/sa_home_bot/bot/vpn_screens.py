@@ -75,14 +75,21 @@ def home_keyboard(
     self_serve_nodes: list[str],
     has_devices: bool = True,
     single_device: vpn_devices.Device | None = None,
+    page_url: str | None = None,
 ) -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = []
     if single_device is not None:
+        if page_url:
+            if vpn_wizard.platform_of_label(single_device.label) == "c":
+                rows.append([InlineKeyboardButton(text=vpn_settings.PAGE_BUTTON, url=page_url)])
+            else:
+                rows.append(vpn_wizard.add_row(page_url))
+        else:
+            rows.append(
+                [button(vpn_wizard.ADD_BUTTON, _cb.card_cb(_cb.SCREEN_HIDDIFY, single_device.key))]
+            )
         rows.append(
-            [
-                button(vpn_wizard.ADD_BUTTON, _cb.card_cb(_cb.SCREEN_HIDDIFY, single_device.key)),
-                button(vpn_wizard.LINK_BUTTON, _cb.card_cb(_cb.SCREEN_SUBLINK, single_device.key)),
-            ]
+            [button(vpn_wizard.LINK_BUTTON, _cb.card_cb(_cb.SCREEN_SUBLINK, single_device.key))]
         )
     if not has_devices and vpn_rights.allows(subscription, vpn_protocol.ACTION_ISSUE):
         rows.append([vpn_wizard.wizard_button()])
@@ -136,29 +143,44 @@ def device_card_keyboard(
     countries = vpn_devices.countries_of(servers)
     rows: list[list[InlineKeyboardButton]] = []
     if page_url:
-        rows.append(vpn_wizard.add_row(page_url))
-        rows.append([button(vpn_wizard.LINK_BUTTON, _cb.card_cb(_cb.SCREEN_SUBLINK, device.key))])
-    if vpn_rights.allows(subscription, vpn_protocol.ACTION_ISSUE):
-        label = vpn_settings.OTHER_WAYS_BUTTON if page_url else "📥 Получить настройки"
-        rows.append([button(label, _cb.card_cb(_cb.SCREEN_PICK, device.key))])
-    if vpn_rights.allows(subscription, vpn_protocol.ACTION_REISSUE):
+        if vpn_wizard.platform_of_label(device.label) == "c":
+            rows.append([InlineKeyboardButton(text=vpn_settings.PAGE_BUTTON, url=page_url)])
+        else:
+            rows.append(vpn_wizard.add_row(page_url))
         rows.append(
-            [button(vpn_devices.REISSUE_BUTTON, _cb.card_cb(_cb.SCREEN_REISSUE, device.key))]
+            [button(vpn_settings.OLD_WAYS_BUTTON, _cb.card_cb(_cb.SCREEN_PICK, device.key))]
         )
-        for node in device.broken_nodes():
-            country = countries.get(node)
+        if vpn_rights.allows(subscription, vpn_protocol.ACTION_REVOKE):
             rows.append(
-                [
-                    button(
-                        f"🔧 Починить {country.short if country else node}",
-                        _cb.expert_cb(vpn_protocol.ACTION_REISSUE, _cb.KIND_FIX, device.key, node),
-                    )
-                ]
+                [button("🗑 Удалить устройство", _cb.card_cb(_cb.SCREEN_DELETE, device.key))]
             )
-    if vpn_rights.allows(subscription, vpn_protocol.ACTION_REVOKE):
-        rows.append([button("🗑 Удалить устройство", _cb.card_cb(_cb.SCREEN_DELETE, device.key))])
-    if vpn_report.can_report(subscription):
-        rows.append([vpn_report.report_button(device.key)])
+    else:
+        if vpn_rights.allows(subscription, vpn_protocol.ACTION_ISSUE):
+            rows.append(
+                [button("📥 Получить настройки", _cb.card_cb(_cb.SCREEN_PICK, device.key))]
+            )
+        if vpn_rights.allows(subscription, vpn_protocol.ACTION_REISSUE):
+            rows.append(
+                [button(vpn_devices.REISSUE_BUTTON, _cb.card_cb(_cb.SCREEN_REISSUE, device.key))]
+            )
+            for node in device.broken_nodes():
+                country = countries.get(node)
+                rows.append(
+                    [
+                        button(
+                            f"🔧 Починить {country.short if country else node}",
+                            _cb.expert_cb(
+                                vpn_protocol.ACTION_REISSUE, _cb.KIND_FIX, device.key, node
+                            ),
+                        )
+                    ]
+                )
+        if vpn_rights.allows(subscription, vpn_protocol.ACTION_REVOKE):
+            rows.append(
+                [button("🗑 Удалить устройство", _cb.card_cb(_cb.SCREEN_DELETE, device.key))]
+            )
+        if vpn_report.can_report(subscription):
+            rows.append([vpn_report.report_button(device.key)])
     rows.append(back_row(_cb.card_cb(_cb.SCREEN_LIST), "⬅️ К устройствам"))
     return markup(*rows)
 

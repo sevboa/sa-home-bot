@@ -84,15 +84,22 @@ async def _show_connect_step(
             vpn_wizard.unavailable_keyboard(vpn_wizard.CONNECT, platform.code, key),
         )
         return
+    page_url = str(answer["page_url"])
+    if platform.code == "c":
+        await ctx.edit(
+            vpn_settings.page_link_text(label, page_url),
+            vpn_settings.new_device_link_keyboard(page_url, key),
+        )
+        return
     await ctx.edit(
-        vpn_wizard.connect_text(label, subscription_link(answer)),
-        vpn_wizard.step_keyboard(
-            vpn_wizard.CONNECT,
+        *vpn_wizard.connect_step(
             platform,
             key,
-            page_url=str(answer["page_url"]),
+            label,
+            page_url=page_url,
+            sub_link=subscription_link(answer),
             cfg=ctx.config.vpn,
-        ),
+        )
     )
 
 
@@ -138,7 +145,7 @@ async def show(ctx: Ctx, value: str) -> None:
 
     if code in (vpn_wizard.INSTALL, vpn_wizard.FILE):
         code = vpn_wizard.CONNECT
-    if code not in (vpn_wizard.CONNECT, vpn_wizard.CHECK):
+    if code not in (vpn_wizard.CONNECT, vpn_wizard.CHECK, vpn_wizard.RECHECK):
         await callback.answer()
         return
     error, servers, _down = await fetch_card(ctx.node_link, ctx.chat_id, ctx.subscription)
@@ -148,8 +155,10 @@ async def show(ctx: Ctx, value: str) -> None:
         await callback.answer("Устройство не найдено — начнём заново.", show_alert=True)
         await ctx.edit(vpn_wizard.PICK_TEXT, vpn_wizard.pick_keyboard())
         return
-    if code == vpn_wizard.CHECK:
-        await _check(ctx, platform, key, device)
+    if code in (vpn_wizard.CHECK, vpn_wizard.RECHECK):
+        await _check(
+            ctx, platform, key, device, confirm=code == vpn_wizard.CHECK
+        )
         return
     await callback.answer()
     answer = await subscription_answer(ctx.node_link, ctx.chat_id, device)
@@ -157,18 +166,18 @@ async def show(ctx: Ctx, value: str) -> None:
 
 
 async def _check(
-    ctx: Ctx, platform: vpn_wizard.Platform, key: str, device: vpn_devices.Device
+    ctx: Ctx, platform: vpn_wizard.Platform, key: str, device: vpn_devices.Device, *, confirm: bool
 ) -> None:
     await ctx.callback.answer("Проверяю подключение…")
     await ctx.edit(vpn_wizard.checking_text(device.label), None)
     answered = await vpn_nodes.device_online(ctx.node_link, ctx.chat_id, device.label)
-    if not answered:
-        await ctx.edit(
-            vpn_wizard.CHECK_TEXT, vpn_wizard.step_keyboard(vpn_wizard.CHECK, platform, key)
-        )
-        return
     found = vpn_wizard.online_connection(answered)
     if found is None:
+        if confirm:
+            await ctx.edit(
+                vpn_wizard.CHECK_TEXT, vpn_wizard.step_keyboard(vpn_wizard.CHECK, platform, key)
+            )
+            return
         answer = await subscription_answer(ctx.node_link, ctx.chat_id, device)
         page_url = str(answer["page_url"]) if answer else None
         await ctx.edit(

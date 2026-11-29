@@ -5,12 +5,13 @@ import html
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
-from sa_home_bot.bot import vpn_callbacks, vpn_keyboards
+from sa_home_bot.bot import vpn_callbacks, vpn_keyboards, vpn_report, vpn_rights
 from sa_home_bot.bot import vpn_devices as vd
 from sa_home_bot.bot import vpn_wizard as wizard
 from sa_home_bot.bot.ui.keyboards import back_row, button, markup
 from sa_home_bot.config import VpnConfig
 from sa_home_bot.domain import vpn_check
+from sa_home_bot.subscriptions.models import Subscription
 from sa_home_bot.vpn import protocol as vpn_protocol
 
 _TRANSPORT_CODE = {vd.REALITY: "v", vd.AWG: "a"}
@@ -29,7 +30,7 @@ VLESS_FILE_CAPTION = "Настройки Hiddify. Нажмите на файл �
 
 
 PAGE_BUTTON = "📶 Открыть настройки"
-OTHER_WAYS_BUTTON = "Другие способы"
+OLD_WAYS_BUTTON = "🗂 Старые способы"
 CANCEL_TEXT = "Отмена"
 TO_DEVICE_TEXT = "⬅️ К устройству"
 
@@ -42,6 +43,22 @@ page_link_text = wizard.page_link_text
 
 def _device_cb(key: str) -> str:
     return vpn_callbacks.card_cb(vpn_callbacks.SCREEN_DEVICE, key)
+
+
+def _fix_rows(
+    device: vd.Device, countries: dict[str, vd.Country], key: str
+) -> list[list[InlineKeyboardButton]]:
+    return [
+        [
+            button(
+                f"🔧 Починить {countries[node].short if node in countries else node}",
+                vpn_callbacks.expert_cb(
+                    vpn_protocol.ACTION_REISSUE, vpn_callbacks.KIND_FIX, key, node
+                ),
+            )
+        ]
+        for node in device.broken_nodes()
+    ]
 
 
 def _issue_cb(kind: str, key: str, node: str | None = None) -> str:
@@ -63,14 +80,35 @@ def pick_text(label: str) -> str:
     return f"📥 <b>{html.escape(label)}</b> — чем подключаться?"
 
 
-def pick_keyboard(key: str, *, page_url: str | None = None) -> InlineKeyboardMarkup:
+def pick_keyboard(
+    key: str,
+    *,
+    page_url: str | None = None,
+    device: vd.Device | None = None,
+    countries: dict[str, vd.Country] | None = None,
+    subscription: Subscription | None = None,
+) -> InlineKeyboardMarkup:
     page_rows = [[InlineKeyboardButton(text=vd.PAGE_CARD_BUTTON, url=page_url)]] if page_url else []
-    return markup(
-        *page_rows,
-        [button("⚡ AmneziaVPN", vpn_callbacks.card_cb(vpn_callbacks.SCREEN_AWG, key))],
-        [button(f"🛡 {vd.TRANSPORT_NAME[vd.REALITY]}", _issue_cb(vpn_callbacks.KIND_VLESS, key))],
-        back_row(_device_cb(key)),
-    )
+    reissue = vpn_rights.allows(subscription, vpn_protocol.ACTION_REISSUE)
+    rows: list[list[InlineKeyboardButton]] = list(page_rows)
+    rows.append([button("⚡ AmneziaVPN", vpn_callbacks.card_cb(vpn_callbacks.SCREEN_AWG, key))])
+    vless = button(f"🛡 {vd.TRANSPORT_NAME[vd.REALITY]}", _issue_cb(vpn_callbacks.KIND_VLESS, key))
+    rows.append([vless])
+    if reissue:
+        rows.append(
+            [
+                button(
+                    vd.PAGE_REISSUE_BUTTON,
+                    vpn_callbacks.card_cb(vpn_callbacks.SCREEN_REISSUE, key),
+                )
+            ]
+        )
+    if device is not None and reissue:
+        rows.extend(_fix_rows(device, countries or {}, key))
+    if vpn_report.can_report(subscription):
+        rows.append([vpn_report.report_button(key)])
+    rows.append(back_row(_device_cb(key)))
+    return markup(*rows)
 
 
 def had_vless_handshake(device: vd.Device) -> bool:

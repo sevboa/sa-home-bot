@@ -103,7 +103,7 @@ async def _press(data, *, link=None, notifier=None, pend=None, chat_id=778, cfg=
 
 async def test_card_has_get_settings_button_and_pick_screen():
     cb, _, _ = await _press(f"act:vpn:vpn_card:d{KEY}")
-    assert "Другие способы" in button_texts(cb.message.edit_markups[-1])
+    assert "🗂 Старые способы" in button_texts(cb.message.edit_markups[-1])
     cb, _, _ = await _press(f"act:vpn:vpn_card:g{KEY}")
     text, markup = last_edit(cb)
     assert text == f"📥 <b>{LABEL}</b> — чем подключаться?"
@@ -111,6 +111,8 @@ async def test_card_has_get_settings_button_and_pick_screen():
         "📶 Настройки на странице",
         "⚡ AmneziaVPN",
         "🛡 VLESS · Hiddify",
+        "🔄 Перевыпустить",
+        "⚠️ Сообщить о проблеме",
         "⬅️ Назад",
     ]
 
@@ -378,12 +380,11 @@ def _card_markup(page_url):
 
 def test_card_page_button_first_then_link_and_other_ways():
     markup = _card_markup(PAGE)
-    first, link = all_buttons(markup)[:2]
+    first, second = all_buttons(markup)[:2]
     assert first.text == "➕ Добавить в Hiddify" and first.url == PAGE + "/hiddify"
-    assert link.text == "🔗 Ссылка подписки" and link.callback_data.endswith(f":k{KEY}")
+    assert second.text == "🗂 Старые способы" and second.callback_data.endswith(f":g{KEY}")
     texts = button_texts(markup)
-    other = [b for b in all_buttons(markup) if b.text == "Другие способы"][0]
-    assert other.callback_data.endswith(f":g{KEY}")
+    assert "🔗 Ссылка подписки" not in texts
     assert "📶 Настройки на странице" not in texts and "📥 Получить настройки" not in texts
 
 
