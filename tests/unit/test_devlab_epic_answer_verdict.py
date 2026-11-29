@@ -189,7 +189,6 @@ async def test_answer_label_resumes_failed_job(store):
     messages = await store.queue.poll(job_id=job.id)
     resumes = [m for m in messages if m.kind == S.MSG_RESUME]
     assert len([m for m in resumes if m.payload[S.PAYLOAD_TEXT] == TAIL]) == 1
-    assert any(m.payload[S.PAYLOAD_TEXT] == TAIL for m in resumes)
     assert (await store.queue.get_job(job.id)).status == S.STATUS_QUEUED
     view = await store.epics.view(CLIENT, view["id"])
     assert view["status"] == S.EPIC_RUNNING
