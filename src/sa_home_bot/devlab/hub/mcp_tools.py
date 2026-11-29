@@ -182,11 +182,15 @@ async def epic_submit(
     project: str,
     base_branch: str,
     tasks: list[dict[str, Any]],
+    notes: str = "",
     replaces: str = "",
 ) -> Any:
+    carried = ""
     if replaces:
-        await ctx.store.epics.view(ctx.client, replaces)
-    view = await ctx.store.epics.submit(ctx.client, project, base_branch, tasks)
+        carried = (await ctx.store.epics.view(ctx.client, replaces))[protocol.FIELD_NOTES]
+    view = await ctx.store.epics.submit(
+        ctx.client, project, base_branch, tasks, notes=notes or carried
+    )
     if replaces:
         await ctx.store.epics.delete(replaces)
     models = sorted({t["model"] for t in tasks if isinstance(t.get("model"), str)})
@@ -454,6 +458,12 @@ TOOLS: tuple[Tool, ...] = (
                 "string",
                 "Номер своего прежнего эпика: после постановки нового он удаляется"
                 " (как devlab_epic_delete).",
+            ),
+            Param(
+                "notes",
+                "string",
+                "Записка архитектора эпику: видна в devlab_epic, пока эпик идёт, стирается на"
+                " done/stopped; без неё переносится от заменяемого эпика.",
             ),
         ),
         epic_submit,

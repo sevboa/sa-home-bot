@@ -353,6 +353,7 @@ class HubQueue:
         purpose: str,
         depends_on: Collection[str] = (),
         fallback: str = "",
+        executor: str | None = None,
         extra_params: dict[str, Any] | None = None,
     ) -> Job:
         job_id = await HubQueue._free_id(conn)
@@ -366,7 +367,7 @@ class HubQueue:
             params_dict.update(extra_params)
         await conn.execute(
             "INSERT INTO jobs (id, kind, project, client, model, task, base_branch, priority,"
-            " status, created, params) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " status, created, executor, params) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 job_id,
                 protocol.JOB_KIND_AGENT,
@@ -378,6 +379,7 @@ class HubQueue:
                 priority,
                 protocol.STATUS_QUEUED,
                 utc_now().isoformat(),
+                executor,
                 json.dumps(params_dict, ensure_ascii=False),
             ),
         )
