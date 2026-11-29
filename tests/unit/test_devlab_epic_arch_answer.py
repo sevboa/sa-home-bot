@@ -102,8 +102,7 @@ async def claim(store):
     return job
 
 
-async def fail(store):
-    job = await claim(store)
+async def fail(store, job):
     await store.queue.post_from_executor(job.id, S.MSG_FAILED, {}, executor=EXECUTOR)
     return job
 
@@ -132,13 +131,19 @@ async def architect_jobs(store):
     return [job for job in jobs if job.params.get(S.PARAM_PROFILE) == "architect-answer"]
 
 
+async def report_done(store, arch, text=ANSWER):
+    job = await claim(store)
+    assert job.id == arch.id
+    await store.queue.post_from_executor(
+        arch.id, S.MSG_DONE, {S.PAYLOAD_SUMMARY: text}, executor=EXECUTOR
+    )
+    return arch
+
+
 async def answer_architect(store, text=ANSWER):
     architects = await architect_jobs(store)
     assert len(architects) == 1
-    await store.queue.post_from_executor(
-        architects[0].id, S.MSG_DONE, {S.PAYLOAD_SUMMARY: text}, executor=EXECUTOR
-    )
-    return architects[0]
+    return await report_done(store, architects[0], text)
 
 
 async def test_question_event_goes_to_architect_with_note(store):
@@ -191,20 +196,17 @@ async def test_question_after_architect_limit_goes_to_client(store):
     await ask_question(store, job.id, QUESTION)
     architects = await architect_jobs(store)
     assert len(architects) == 1
-    await store.queue.post_from_executor(
-        architects[0].id, S.MSG_DONE, {S.PAYLOAD_SUMMARY: ANSWER}, executor=EXECUTOR
-    )
+    await report_done(store, architects[0])
     await ask_question(store, job.id, QUESTION_LATER)
     architects = await architect_jobs(store)
     assert len(architects) == 2
-    await store.queue.post_from_executor(
-        architects[1].id, S.MSG_DONE, {S.PAYLOAD_SUMMARY: ANSWER}, executor=EXECUTOR
-    )
+    await report_done(store, architects[1])
     await ask_question(store, job.id, QUESTION_LAST)
     architects = await architect_jobs(store)
     assert len(architects) == 2
     view = await store.epics.view(CLIENT, view["id"])
     assert view["status"] == S.EPIC_RUNNING
+    job = await store.queue.get_job(job.id)
     assert job.status == S.STATUS_WAITING_OWNER
     inbox = await store.queue.inbox(CLIENT)
     questions = [
@@ -258,16 +260,12 @@ async def test_stop_after_architect_limit_waits_for_owner(store):
     await store.queue.post_from_client(CLIENT, job.id, S.MSG_STOP, {})
     architects = await architect_jobs(store)
     assert len(architects) == 1
-    await store.queue.post_from_executor(
-        architects[0].id, S.MSG_DONE, {S.PAYLOAD_SUMMARY: ANSWER}, executor=EXECUTOR
-    )
+    await report_done(store, architects[0])
     await store.epics.resume(view["id"])
     await store.queue.post_from_client(CLIENT, job.id, S.MSG_STOP, {})
     architects = await architect_jobs(store)
     assert len(architects) == 2
-    await store.queue.post_from_executor(
-        architects[1].id, S.MSG_DONE, {S.PAYLOAD_SUMMARY: ANSWER}, executor=EXECUTOR
-    )
+    await report_done(store, architects[1])
     await store.epics.resume(view["id"])
     await store.queue.post_from_client(CLIENT, job.id, S.MSG_STOP, {})
     architects = await architect_jobs(store)
@@ -288,8 +286,9 @@ async def test_failure_exhaustion_goes_to_architect_with_note(store):
     view = await submit(store, notes=NOTE)
     job = await claim(store)
     await write_log(store, job.id, LOG_LINE)
-    await fail(store)
-    await fail(store)
+    await fail(store, job)
+    job = await claim(store)
+    await fail(store, job)
     view = await store.epics.view(CLIENT, view["id"])
     assert view["status"] == S.EPIC_RUNNING
     assert view["tasks"][0]["outcome"] == "failed"
@@ -312,9 +311,10 @@ async def test_failure_exhaustion_goes_to_architect_with_note(store):
 
 async def test_architect_answer_after_failure_waits_for_owner(store):
     view = await submit(store, notes=NOTE)
-    await claim(store)
-    await fail(store)
-    await fail(store)
+    job = await claim(store)
+    await fail(store, job)
+    job = await claim(store)
+    await fail(store, job)
     await answer_architect(store)
     view = await store.epics.view(CLIENT, view["id"])
     assert view["status"] == S.EPIC_WAITING_OWNER
@@ -328,25 +328,26 @@ async def test_architect_answer_after_failure_waits_for_owner(store):
 
 async def test_failure_after_architect_limit_waits_for_owner(store):
     view = await submit(store, notes=NOTE)
-    await claim(store)
-    await fail(store)
-    await fail(store)
+    job = await claim(store)
+    await fail(store, job)
+    job = await claim(store)
+    await fail(store, job)
     architects = await architect_jobs(store)
     assert len(architects) == 1
-    await store.queue.post_from_executor(
-        architects[0].id, S.MSG_DONE, {S.PAYLOAD_SUMMARY: ANSWER}, executor=EXECUTOR
-    )
+    await report_done(store, architects[0])
     await store.epics.resume(view["id"])
-    await fail(store)
-    await fail(store)
+    job = await claim(store)
+    await fail(store, job)
+    job = await claim(store)
+    await fail(store, job)
     architects = await architect_jobs(store)
     assert len(architects) == 2
-    await store.queue.post_from_executor(
-        architects[1].id, S.MSG_DONE, {S.PAYLOAD_SUMMARY: ANSWER}, executor=EXECUTOR
-    )
+    await report_done(store, architects[1])
     await store.epics.resume(view["id"])
-    await fail(store)
-    await fail(store)
+    job = await claim(store)
+    await fail(store, job)
+    job = await claim(store)
+    await fail(store, job)
     architects = await architect_jobs(store)
     assert len(architects) == 2
     view = await store.epics.view(CLIENT, view["id"])
@@ -396,9 +397,13 @@ async def test_epic_without_note_keeps_old_waiting_behaviour(store):
     assert "остановлено" in view["question"]
     assert not await architect_jobs(store)
     await store.epics.resume(view["id"])
-    await fail(store)
-    await fail(store)
+    job = await claim(store)
+    await fail(store, job)
+    job = await claim(store)
+    await fail(store, job)
     view = await store.epics.view(CLIENT, view["id"])
     assert view["status"] == S.EPIC_WAITING_OWNER
     assert "провал 2 раз подряд" in view["question"]
     assert not await architect_jobs(store)
+    job = await store.queue.get_job(job.id)
+    assert job.status == S.STATUS_FAILED
