@@ -107,8 +107,7 @@ async def claim(store):
     return job
 
 
-async def fail(store):
-    job = await claim(store)
+async def fail(store, job):
     await store.queue.post_from_executor(job.id, S.MSG_FAILED, {}, executor=EXECUTOR)
     return job
 
@@ -128,6 +127,20 @@ async def ask_question(store, job_id, text):
 async def architect_jobs(store):
     jobs = await store.queue.list_jobs(CLIENT)
     return [job for job in jobs if job.params.get(S.PARAM_PROFILE) == S.PROFILE_ARCHITECT_ANSWER]
+
+
+async def report_done(store, arch, text):
+    job = await claim(store)
+    assert job.id == arch.id
+    await store.queue.post_from_executor(
+        arch.id, S.MSG_DONE, {S.PAYLOAD_SUMMARY: text}, executor=EXECUTOR
+    )
+
+
+async def report_failed(store, arch):
+    job = await claim(store)
+    assert job.id == arch.id
+    await store.queue.post_from_executor(arch.id, S.MSG_FAILED, {}, executor=EXECUTOR)
 
 
 async def reopen_setup(store):
@@ -152,12 +165,7 @@ async def test_answer_label_passes_tail_to_waiting_job(store, tail):
     await ask_question(store, job.id, QUESTION)
     architects = await architect_jobs(store)
     assert len(architects) == 1
-    await store.queue.post_from_executor(
-        architects[0].id,
-        S.MSG_DONE,
-        {S.PAYLOAD_SUMMARY: S.ANSWER_REPLY + tail},
-        executor=EXECUTOR,
-    )
+    await report_done(store, architects[0], S.ANSWER_REPLY + tail)
     messages = await store.queue.poll(job_id=job.id)
     answers = [m for m in messages if m.kind == S.MSG_ANSWER]
     assert len(answers) == 1
@@ -172,16 +180,12 @@ async def test_answer_label_passes_tail_to_waiting_job(store, tail):
 async def test_answer_label_resumes_failed_job(store):
     view = await submit(store)
     job = await claim(store)
-    await fail(store)
-    await fail(store)
+    await fail(store, job)
+    job = await claim(store)
+    await fail(store, job)
     architects = await architect_jobs(store)
     assert len(architects) == 1
-    await store.queue.post_from_executor(
-        architects[0].id,
-        S.MSG_DONE,
-        {S.PAYLOAD_SUMMARY: S.ANSWER_REPLY + TAIL},
-        executor=EXECUTOR,
-    )
+    await report_done(store, architects[0], S.ANSWER_REPLY + TAIL)
     messages = await store.queue.poll(job_id=job.id)
     resumes = [m for m in messages if m.kind == S.MSG_RESUME]
     assert len(resumes) == 1
@@ -201,12 +205,7 @@ async def test_bad_test_label_reopens_tester_and_stops_worker(store):
     await ask_question(store, worker.id, QUESTION)
     architects = await architect_jobs(store)
     assert len(architects) == 1
-    await store.queue.post_from_executor(
-        architects[0].id,
-        S.MSG_DONE,
-        {S.PAYLOAD_SUMMARY: S.ANSWER_BAD_TEST + REMARK},
-        executor=EXECUTOR,
-    )
+    await report_done(store, architects[0], S.ANSWER_BAD_TEST + REMARK)
     assert (await store.queue.get_job(worker.id)).status == S.STATUS_STOPPED
     messages = await store.queue.poll(job_id=worker.id)
     assert any(m.kind == S.MSG_STOP for m in messages)
@@ -237,16 +236,12 @@ async def test_bad_test_label_reopens_tester_and_stops_worker(store):
 
 async def test_bad_test_label_reopens_tester_after_failure(store):
     view, tester, worker = await reopen_setup(store)
-    await fail(store)
-    await fail(store)
+    await fail(store, worker)
+    worker = await claim(store)
+    await fail(store, worker)
     architects = await architect_jobs(store)
     assert len(architects) == 1
-    await store.queue.post_from_executor(
-        architects[0].id,
-        S.MSG_DONE,
-        {S.PAYLOAD_SUMMARY: S.ANSWER_BAD_TEST + REMARK},
-        executor=EXECUTOR,
-    )
+    await report_done(store, architects[0], S.ANSWER_BAD_TEST + REMARK)
     assert (await store.queue.get_job(worker.id)).status == S.STATUS_STOPPED
     assert any(m.kind == S.MSG_STOP for m in await store.queue.poll(job_id=worker.id))
     now = await store.epics.view(CLIENT, view["id"])
@@ -283,12 +278,10 @@ async def test_unknown_verdicts_send_question_to_client(store, case, fragments):
     architects = await architect_jobs(store)
     assert len(architects) == 1
     if case == "failed":
-        await store.queue.post_from_executor(architects[0].id, S.MSG_FAILED, {}, executor=EXECUTOR)
+        await report_failed(store, architects[0])
     else:
         summary = (S.ANSWER_UNKNOWN + RAZBOR) if case == "unknown" else PLAIN
-        await store.queue.post_from_executor(
-            architects[0].id, S.MSG_DONE, {S.PAYLOAD_SUMMARY: summary}, executor=EXECUTOR
-        )
+        await report_done(store, architects[0], summary)
     inbox = await store.queue.inbox(CLIENT)
     waiting = [m for m in inbox if m.kind == S.MSG_EPIC_WAITING]
     assert len(waiting) == 1
