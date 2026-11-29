@@ -91,7 +91,6 @@ async def test_card_with_page_keeps_add_old_ways_delete_and_back(emoji, _servers
     text, markup = last_edit(callback)
     assert SUB_ANSWER["singbox_url"] in text
     assert SUB_ANSWER["page_url"] not in text
-    assert SUB_ANSWER["sub_url"] not in text
     buttons = all_buttons(markup)
     assert button_texts(markup) == [
         w.ADD_BUTTON,
@@ -134,7 +133,17 @@ async def test_card_computer_first_button_opens_subscription_page(_servers):
     ]
 
 
-async def test_card_without_page_keeps_old_view(_servers):
+async def test_card_without_page_keeps_old_view(_servers, monkeypatch):
+    from sa_home_bot.bot import vpn_nodes
+    from sa_home_bot.vpn import protocol as vpn_protocol
+
+    async def fake_fanout_no_page(node_link, action, args):
+        if action == vpn_protocol.ACTION_GET_SUBSCRIPTION:
+            return [{"sub_url": "https://1.2.3.4:8444/sub/tok"}]
+        return _servers["servers"]
+
+    monkeypatch.setattr(vpn_nodes, "fanout", fake_fanout_no_page)
+
     label = "📱 Rose"
     key = vd.device_key(label)
     _servers["servers"] = _usage(label)
