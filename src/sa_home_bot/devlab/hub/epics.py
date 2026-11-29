@@ -567,11 +567,27 @@ class HubEpics:
                 (arch.id, epic.id, task.idx),
             )
 
-    async def _architect_done(self, epic: Epic, task: EpicTask, job: Job, arch_id: str) -> None:
+    async def _architect_done(
+        self, epic: Epic, task: EpicTask, tasks: Sequence[EpicTask], job: Job, arch_id: str
+    ) -> None:
         message = await self._queue.last_message(arch_id, protocol.MSG_DONE)
         summary = message.payload.get(protocol.PAYLOAD_SUMMARY) if message else None
         if not isinstance(summary, str):
+            return await self._architect_unclear(epic, task, job, summary or "")
+        first_line = summary.splitlines()[0].strip() if summary else ""
+        if first_line.startswith(protocol.ARCHITECT_LABEL_ANSWER):
+            answer_text = summary[len(protocol.ARCHITECT_LABEL_ANSWER) :].lstrip()
+            await self._architect_answer(epic, task, job, answer_text)
             return
+        if first_line.startswith(protocol.ARCHITECT_LABEL_TEST_WRONG):
+            remark = summary[len(protocol.ARCHITECT_LABEL_TEST_WRONG) :].lstrip()
+            await self._architect_test_wrong(epic, task, tasks, job, remark)
+            return
+        await self._architect_unclear(epic, task, job, summary)
+
+    async def _architect_answer(
+        self, epic: Epic, task: EpicTask, job: Job, answer_text: str
+    ) -> None:
         answers = task.architect_answers + 1
         if job.status == protocol.STATUS_WAITING_OWNER:
             await self._update_task(
@@ -581,17 +597,98 @@ class HubEpics:
                 job.client,
                 job.id,
                 protocol.MSG_ANSWER,
-                {protocol.PAYLOAD_TEXT: summary},
+                {protocol.PAYLOAD_TEXT: answer_text},
                 observe=False,
             )
+            if epic.status != protocol.EPIC_RUNNING or epic.question:
+                await self._set_epic(epic.id, protocol.EPIC_RUNNING)
             return
         if job.status in (protocol.STATUS_FAILED, protocol.STATUS_STOPPED):
             await self._update_task(
-                epic.id, task.idx, architect_answers=answers, architect_job_id=None
+                epic.id,
+                task.idx,
+                architect_answers=answers,
+                architect_job_id=None,
+                outcome="",
+                marked=None,
+                failures=0,
             )
-            await self._wait(epic, job, summary)
+            await self._queue.post_from_client(
+                job.client,
+                job.id,
+                protocol.MSG_RESUME,
+                {protocol.PAYLOAD_TEXT: answer_text},
+                observe=False,
+            )
+            if epic.status != protocol.EPIC_RUNNING or epic.question:
+                await self._set_epic(epic.id, protocol.EPIC_RUNNING)
             return
-        await self._update_task(epic.id, task.idx, architect_answers=answers, architect_job_id=None)
+        await self._set_epic(epic.id, protocol.EPIC_RUNNING)
+
+    async def _architect_test_wrong(
+        self,
+        epic: Epic,
+        task: EpicTask,
+        tasks: Sequence[EpicTask],
+        job: Job,
+        remark: str,
+    ) -> None:
+        tester_idx = next(
+            (i for i in task.depends_on if tasks[i].profile == protocol.PROFILE_TESTER),
+            None,
+        )
+        if tester_idx is None:
+            await self._architect_unclear(epic, task, job, remark)
+            return
+        tester_task = tasks[tester_idx]
+        if tester_task.job_id is None:
+            await self._architect_unclear(epic, task, job, remark)
+            return
+        if job.status in (protocol.STATUS_RUNNING, protocol.STATUS_WAITING_OWNER):
+            await self._queue.post_from_client(
+                job.client,
+                job.id,
+                protocol.MSG_STOP,
+                {},
+                observe=False,
+            )
+        await self._update_task(
+            epic.id,
+            tester_idx,
+            job_id=None,
+            outcome="",
+            marked=None,
+            failures=0,
+        )
+        if remark:
+            new_task_text = tester_task.task + "\n\n" + remark
+            await self._update_task(epic.id, tester_idx, task=new_task_text)
+        await self._set_epic(epic.id, protocol.EPIC_RUNNING)
+        updated_tester_task = (await self._tasks(epic.id))[tester_idx]
+        await self._enqueue(epic, updated_tester_task, tasks)
+        enqueued_tester_task = (await self._tasks(epic.id))[tester_idx]
+        await self._update_task(
+            epic.id,
+            task.idx,
+            architect_answers=task.architect_answers + 1,
+            architect_job_id=enqueued_tester_task.job_id,
+            outcome="",
+            marked=None,
+            failures=0,
+        )
+
+    async def _architect_unclear(self, epic: Epic, task: EpicTask, job: Job, summary: str) -> None:
+        answers = task.architect_answers + 1
+        await self._update_task(
+            epic.id, task.idx, architect_answers=answers, architect_job_id=None
+        )
+        msg = await self._queue.last_message(job.id, protocol.MSG_QUESTION)
+        original = msg.payload.get(protocol.PAYLOAD_TEXT, "") if msg else ""
+        if original:
+            combined = f"Вопрос работника: {original}\n\nРазбор архитектора:\n{summary}"
+        else:
+            combined = summary
+        await self._wait(epic, job, combined)
 
     async def _architect_failed(self, epic: Epic, task: EpicTask, tasks, job: Job) -> None:
         return await self._react(epic, task, tasks, job, architect=False)
@@ -627,7 +724,7 @@ class HubEpics:
                 if arch.status in (protocol.STATUS_QUEUED, protocol.STATUS_RUNNING):
                     return
                 if arch.status == protocol.STATUS_DONE:
-                    await self._architect_done(epic, current, job, trigger)
+                    await self._architect_done(epic, current, tasks, job, trigger)
                     fresh = next(t for t in await self._tasks(epic_id) if t.idx == current.idx)
                     if fresh.architect_job_id != trigger:
                         return
@@ -699,7 +796,52 @@ class HubEpics:
                 await self._set_epic(epic.id, protocol.EPIC_RUNNING)
             return
         if architect and task.architect_job_id is not None:
+            if job.status in (protocol.STATUS_STOPPED, protocol.STATUS_FAILED):
+                arch_job_id = task.architect_job_id
+                arch_job = await self._queue.get_job(arch_job_id)
+                if arch_job and arch_job.status == protocol.STATUS_DONE:
+                    await self._queue.post_from_client(
+                        job.client,
+                        job.id,
+                        protocol.MSG_RESUME,
+                        {
+                            protocol.PAYLOAD_TEXT:
+                            "Продолжение после ТЕСТ НЕВЕРЕН: тестер завершился."
+                        },
+                        observe=False,
+                    )
+                    await self._update_task(epic.id, task.idx, architect_job_id=None, failures=0)
+                    if epic.status != protocol.EPIC_RUNNING or epic.question:
+                        await self._set_epic(epic.id, protocol.EPIC_RUNNING)
+                    return
             return
+        if (
+            job.status in (protocol.STATUS_STOPPED, protocol.STATUS_FAILED)
+            and not task.outcome
+            and task.architect_job_id is None
+            and task.architect_answers > 0
+        ):
+            tester_idx = next(
+                (i for i in task.depends_on if tasks[i].profile == protocol.PROFILE_TESTER),
+                None,
+            )
+            if tester_idx is not None:
+                tester_task = tasks[tester_idx]
+                if not tester_task.outcome and tester_task.job_id is not None:
+                    await self._queue.post_from_client(
+                        job.client,
+                        job.id,
+                        protocol.MSG_RESUME,
+                        {
+                            protocol.PAYLOAD_TEXT:
+                            "Продолжение после ТЕСТ НЕВЕРЕН: тестер завершился."
+                        },
+                        observe=False,
+                    )
+                    await self._update_task(epic.id, task.idx, failures=0)
+                    if epic.status != protocol.EPIC_RUNNING or epic.question:
+                        await self._set_epic(epic.id, protocol.EPIC_RUNNING)
+                    return
         outcome = OUTCOME_FAILED if job.status == protocol.STATUS_FAILED else OUTCOME_STOPPED
         failures = task.failures
         if task.outcome != outcome:

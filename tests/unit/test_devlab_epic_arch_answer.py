@@ -18,6 +18,7 @@ QUESTION_LAST = "ещё какой вопрос?"
 ANSWER = "правь src/m0.py и верни задание"
 LOG_LINE = "tail-маркер 12345"
 S = protocol
+ANSWER_WITH_LABEL = S.ANSWER_REPLY + " " + ANSWER
 
 
 def plan(count=2):
@@ -175,7 +176,7 @@ async def test_architect_answer_resumes_question_job(store):
     view = await submit(store, notes=NOTE)
     job = await claim(store)
     await ask_question(store, job.id, QUESTION)
-    await answer_architect(store)
+    await answer_architect(store, ANSWER_WITH_LABEL)
     assert (await store.queue.get_job(job.id)).status == S.STATUS_RUNNING
     messages = await store.queue.poll(job_id=job.id)
     answers = [m for m in messages if m.kind == S.MSG_ANSWER]
