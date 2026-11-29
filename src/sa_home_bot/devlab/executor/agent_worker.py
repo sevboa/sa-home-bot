@@ -777,16 +777,20 @@ class AgentWorker(WorkerLoops):
         await self._abandon(run, reason)
         await self.send(job.id, protocol.MSG_FAILED, {protocol.PAYLOAD_TEXT: reason, **usage})
 
+    async def _stop_parked_sandbox(self, run: JobRun) -> None:
+        assert run.sandbox is not None
+        try:
+            await asyncio.wait_for(run.sandbox.stop(), SANDBOX_STOP_TIMEOUT_S)
+        except TimeoutError:
+            log.warning("Остановка песочницы задания %s не уложилась в предел", run.job.id)
+        except Exception as exc:
+            log.warning("Контейнер задания %s не остановлен: %s", run.job.id, self.scrub(str(exc)))
+
     async def _park(self, run: JobRun, dialog: Dialog, usage: dict[str, Any]) -> None:
         job = run.job
         assert run.repo is not None and run.sandbox is not None
         save_model(dialog, run.root / DIALOG_FILE)
-        try:
-            await asyncio.wait_for(run.sandbox.stop(), SANDBOX_STOP_TIMEOUT_S)
-        except TimeoutError:
-            log.warning("Остановка песочницы задания %s не уложилась в предел", job.id)
-        except Exception as exc:
-            log.warning("Контейнер задания %s не остановлен: %s", job.id, self.scrub(str(exc)))
+        await self._stop_parked_sandbox(run)
         await self._retry(run.repo.flush, None)
         self._parked_sandboxes[job.id] = run.sandbox
         run.parked = True
@@ -802,12 +806,7 @@ class AgentWorker(WorkerLoops):
         job = run.job
         assert run.repo is not None and run.sandbox is not None
         save_model(dialog, run.root / DIALOG_FILE)
-        try:
-            await asyncio.wait_for(run.sandbox.stop(), SANDBOX_STOP_TIMEOUT_S)
-        except TimeoutError:
-            log.warning("Остановка песочницы задания %s не уложилась в предел", job.id)
-        except Exception as exc:
-            log.warning("Контейнер задания %s не остановлен: %s", job.id, self.scrub(str(exc)))
+        await self._stop_parked_sandbox(run)
         await self._retry(lambda: run.repo.milestone("парковка перед рестартом"), None)
         self._parked_sandboxes[job.id] = run.sandbox
         run.parked = True
