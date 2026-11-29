@@ -66,6 +66,7 @@ WORK_DIR = "work"
 GIT_DIR = "git"
 BASE_DIR = "base"
 RETRY_INTERVAL_S = 5.0
+SANDBOX_STOP_TIMEOUT_S = 120.0
 ABANDON_ATTEMPTS = 3
 FAILED_TEXT_CHARS = 1000
 STOPPED_REASON = "остановлено владельцем"
@@ -781,7 +782,9 @@ class AgentWorker(WorkerLoops):
         assert run.repo is not None and run.sandbox is not None
         save_model(dialog, run.root / DIALOG_FILE)
         try:
-            await run.sandbox.stop()
+            await asyncio.wait_for(run.sandbox.stop(), SANDBOX_STOP_TIMEOUT_S)
+        except TimeoutError:
+            log.warning("Остановка песочницы задания %s не уложилась в предел", job.id)
         except Exception as exc:
             log.warning("Контейнер задания %s не остановлен: %s", job.id, self.scrub(str(exc)))
         await self._retry(run.repo.flush, None)
@@ -800,7 +803,9 @@ class AgentWorker(WorkerLoops):
         assert run.repo is not None and run.sandbox is not None
         save_model(dialog, run.root / DIALOG_FILE)
         try:
-            await run.sandbox.stop()
+            await asyncio.wait_for(run.sandbox.stop(), SANDBOX_STOP_TIMEOUT_S)
+        except TimeoutError:
+            log.warning("Остановка песочницы задания %s не уложилась в предел", job.id)
         except Exception as exc:
             log.warning("Контейнер задания %s не остановлен: %s", job.id, self.scrub(str(exc)))
         await self._retry(lambda: run.repo.milestone("парковка перед рестартом"), None)

@@ -22,6 +22,7 @@ EXIT_HEAD = "[код {code}]"
 OK_HEAD = EXIT_HEAD.format(code=0)
 SESSION_TICK_S = 0.5
 SESSION_CLOSE_GRACE_S = 2.0
+SESSION_KILL_WAIT_S = 5.0
 BINARY_MARK = "[файл не текстовый]"
 CALL_KEY = "call"
 CALL_UNAVAILABLE = "вызов хоста из скрипта недоступен"
@@ -242,7 +243,10 @@ class PipeSession:
         self._kill_group()
         self._proc = None
         if proc is not None:
-            await proc.wait()
+            try:
+                await asyncio.wait_for(proc.wait(), SESSION_KILL_WAIT_S)
+            except TimeoutError:
+                pass
 
     async def close(self) -> None:
         proc = self._proc
