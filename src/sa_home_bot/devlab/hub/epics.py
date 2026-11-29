@@ -586,7 +586,9 @@ class HubEpics:
             )
             return
         if job.status in (protocol.STATUS_FAILED, protocol.STATUS_STOPPED):
-            await self._update_task(epic.id, task.idx, architect_answers=answers)
+            await self._update_task(
+                epic.id, task.idx, architect_answers=answers, architect_job_id=None
+            )
             await self._wait(epic, job, summary)
             return
         await self._update_task(epic.id, task.idx, architect_answers=answers, architect_job_id=None)
