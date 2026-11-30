@@ -128,6 +128,19 @@ OVERFLOW_REASON = (
     "сократи [agent] rules или task.md"
 )
 
+TEXT_CALL_PATTERN = re.compile(r"\b[a-zA-Z_][a-zA-Z0-9_]*\s*\(")
+TEXT_CALL_SCRIPT_PATTERN = re.compile(r"\b[a-zA-Z_][a-zA-Z0-9_]*\s*\(")
+TEXT_CALL_HINT = (
+    "Вызов инструмента написан в тексте ответа, а не через tool_calls. "
+    "инструменты: вызываются через tool_calls; в коде execute — строкой с аргументом code, "
+    "например print(read('src/app.py'))."
+)
+TEXT_CALL_HINT_CODE = (
+    "Вызов функции написан в тексте ответа, а не в execute. "
+    "Код пишется в execute с аргументом code — строкой Python, "
+    "например print(read('src/app.py'))."
+)
+
 
 class Crane(StrEnum):
     RED_RUNS = "red_runs"
@@ -444,6 +457,14 @@ class AgentLoop:
             seg.context_tokens = reply.tokens_in
             seg.tokens_out += reply.tokens_out
             messages.append(reply.as_message())
+            if self._tools.code_mode:
+                if TEXT_CALL_SCRIPT_PATTERN.search(reply.content or ""):
+                    messages.append({"role": "user", "content": TEXT_CALL_HINT_CODE})
+                    continue
+            else:
+                if TEXT_CALL_PATTERN.search(reply.content or ""):
+                    messages.append({"role": "user", "content": TEXT_CALL_HINT})
+                    continue
             if not reply.tool_calls:
                 self._emit_step(seg, reply, window, window < before, model_s, quick)
                 seg.idle += 1
