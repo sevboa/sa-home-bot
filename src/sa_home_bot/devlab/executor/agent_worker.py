@@ -66,6 +66,7 @@ WORK_DIR = "work"
 GIT_DIR = "git"
 BASE_DIR = "base"
 RETRY_INTERVAL_S = 5.0
+STEPS_UPLOAD_INTERVAL_S = 60.0
 SANDBOX_STOP_TIMEOUT_S = 120.0
 ABANDON_ATTEMPTS = 3
 FAILED_TEXT_CHARS = 1000
@@ -189,6 +190,7 @@ class AgentSettings(WorkerSettings):
     profiles: dict[str, DevlabProfileConfig] = field(default_factory=dict)
     push_interval_s: float = PUSH_INTERVAL_S
     retry_interval_s: float = RETRY_INTERVAL_S
+    steps_upload_interval_s: float = STEPS_UPLOAD_INTERVAL_S
     slots: SlotRegistry = field(default_factory=SlotRegistry)
     models_kind: str = MODELS_ANY
 
@@ -618,15 +620,19 @@ class AgentWorker(WorkerLoops):
         if role_text is not None:
             system = system + "\n\n" + role_text
         dialog = self._answered_dialog(run)
-        if dialog is not None:
-            return await loop.run(system, job.task, resume=dialog)
-        task = build_task(
-            job.task,
-            await sandbox.changed_paths(),
-            await repo.milestones(),
-            job.params.get(protocol.PARAM_REMARKS, ""),
-        )
-        return await loop.run(system, task)
+        uploads = asyncio.create_task(self._upload_steps_while_running(job.id, run.root))
+        try:
+            if dialog is not None:
+                return await loop.run(system, job.task, resume=dialog)
+            task = build_task(
+                job.task,
+                await sandbox.changed_paths(),
+                await repo.milestones(),
+                job.params.get(protocol.PARAM_REMARKS, ""),
+            )
+            return await loop.run(system, task)
+        finally:
+            uploads.cancel()
 
     def _notes_of(self, job_id: str) -> AgentNotes:
         return AgentNotes(self._settings.work_dir / NOTES_DIR / f"{job_id}{NOTES_SUFFIX}")
@@ -641,6 +647,11 @@ class AgentWorker(WorkerLoops):
                 await self._hub.upload_log(job_id, protocol.LOG_FILE_STEPS, data)
         except (HubRequestError, OSError) as exc:
             log.warning("Журнал шагов задания %s не выгружен: %s", job_id, self.scrub(str(exc)))
+
+    async def _upload_steps_while_running(self, job_id: str, root: Path) -> None:
+        while True:
+            await asyncio.sleep(self._settings.steps_upload_interval_s)
+            await self._upload_steps(job_id, root)
 
     def _answered_dialog(self, run: JobRun) -> Dialog | None:
         path = run.root / DIALOG_FILE
