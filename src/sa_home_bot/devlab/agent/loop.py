@@ -37,6 +37,7 @@ from sa_home_bot.devlab.agent.tools import (
     TOOL_FINISH,
     TOOL_STEP_DONE,
     TOOL_WRITE_FILE,
+    UNKNOWN_TOOL_EXAMPLE,
     ControlRequest,
     ToolBox,
     ToolError,
@@ -61,6 +62,11 @@ STEP_REJECTED = (
 CODE_NUDGE_TEXT = (
     "Ответ без вызова инструмента не принимается. Пиши код в execute; "
     'закончив, вызови в нём finish("итог").'
+)
+TEXT_CALL = re.compile(r"<tool_call>|^\s*[A-Za-z_]\w*\s*\(", re.MULTILINE)
+TEXT_CALL_TEXT = (
+    "Вызов пришёл текстом в ответе, а должен прийти вызовом инструмента (tool_calls); "
+    "текст ответа не выполняется"
 )
 CODE_FINISH_REJECTED = (
     f"{FINISH_REJECTED_HEAD}: исправь и снова вызови finish() в execute; "
@@ -126,19 +132,6 @@ OVERFLOW_REASON = (
     "{pinned}, схемы инструментов {tools} ток.; бюджет диалога {budget} ток. "
     "при окне {window} ток.: "
     "сократи [agent] rules или task.md"
-)
-
-TEXT_CALL_PATTERN = re.compile(r"\b[a-zA-Z_][a-zA-Z0-9_]*\s*\(")
-TEXT_CALL_SCRIPT_PATTERN = re.compile(r"\b[a-zA-Z_][a-zA-Z0-9_]*\s*\(")
-TEXT_CALL_HINT = (
-    "Вызов инструмента написан в тексте ответа, а не через tool_calls. "
-    "инструменты: вызываются через tool_calls; в коде execute — строкой с аргументом code, "
-    "например print(read('src/app.py'))."
-)
-TEXT_CALL_HINT_CODE = (
-    "Вызов функции написан в тексте ответа, а не в execute. "
-    "Код пишется в execute с аргументом code — строкой Python, "
-    "например print(read('src/app.py'))."
 )
 
 
@@ -457,14 +450,6 @@ class AgentLoop:
             seg.context_tokens = reply.tokens_in
             seg.tokens_out += reply.tokens_out
             messages.append(reply.as_message())
-            if self._tools.code_mode:
-                if TEXT_CALL_SCRIPT_PATTERN.search(reply.content or ""):
-                    messages.append({"role": "user", "content": TEXT_CALL_HINT_CODE})
-                    continue
-            else:
-                if TEXT_CALL_PATTERN.search(reply.content or ""):
-                    messages.append({"role": "user", "content": TEXT_CALL_HINT})
-                    continue
             if not reply.tool_calls:
                 self._emit_step(seg, reply, window, window < before, model_s, quick)
                 seg.idle += 1
@@ -474,8 +459,7 @@ class AgentLoop:
                         seg,
                         reason=f"модель {seg.idle} раз ответила без инструментов",
                     )
-                nudge = CODE_NUDGE_TEXT if self._tools.code_mode else NUDGE_TEXT
-                messages.append({"role": "user", "content": nudge})
+                messages.append({"role": "user", "content": self._nudge(reply.content)})
                 continue
             seg.idle = 0
             reply_index = len(messages) - 1
@@ -506,6 +490,11 @@ class AgentLoop:
                     reason=question,
                     dialog=Dialog(messages=messages, question=question, call_id=call_id),
                 )
+
+    def _nudge(self, content: str | None) -> str:
+        if TEXT_CALL.search(content or ""):
+            return TEXT_CALL_TEXT + (UNKNOWN_TOOL_EXAMPLE if self._tools.code_mode else "")
+        return CODE_NUDGE_TEXT if self._tools.code_mode else NUDGE_TEXT
 
     def _collapse_repeat(self, messages: list[dict[str, Any]], index: int, seg: Segment) -> None:
         del messages[index:]
