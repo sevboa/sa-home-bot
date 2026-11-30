@@ -396,16 +396,19 @@ def test_token_ceiling_by_catalog_entry(entries, expected):
 
 
 @pytest.mark.parametrize(
-    ("entries", "expected"),
+    ("entries", "profile", "expected"),
     [
-        ([CatalogEntry(MODEL, "or", "http://o", remote=True, free=True)], 0),
-        ([CatalogEntry(MODEL, "or", "http://o", remote=False, free=True)], 3000),
+        ([CatalogEntry(MODEL, "or", "http://o", remote=True, free=True)], None, 0),
+        ([CatalogEntry(MODEL, "or", "http://o", remote=True, free=True)], 4000, 0),
+        ([CatalogEntry(MODEL, "or", "http://o", remote=False, free=True)], None, 3000),
+        ([CatalogEntry(MODEL, "or", "http://o", remote=False, free=True)], 4000, 12000),
     ],
 )
-async def test_limits_for_token_ceiling(env, entries, expected):
+async def test_limits_for_token_ceiling(env, entries, profile, expected):
     worker = make_worker(env, ScriptedChatModel(), limits=AgentLimits(max_tokens=1000))
     spend = JobSpend(SpendState(extensions=2), lambda state: None)
-    assert worker._limits_for(spend, entries).max_tokens == expected
+    config = DevlabProfileConfig(max_tokens=profile) if profile else None
+    assert worker._limits_for(spend, entries, config).max_tokens == expected
 
 
 @pytest.mark.parametrize(("expect_red", "expected"), [(True, 0), (False, 5)])

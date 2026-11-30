@@ -693,6 +693,8 @@ class AgentWorker(WorkerLoops):
             limits = replace(limits, max_steps=profile.max_steps)
         if profile is not None and profile.max_wall_s is not None:
             limits = replace(limits, max_wall_s=profile.max_wall_s)
+        if profile is not None and profile.max_tokens is not None:
+            limits = replace(limits, max_tokens=profile.max_tokens)
         if profile is not None:
             limits = replace(
                 limits,
