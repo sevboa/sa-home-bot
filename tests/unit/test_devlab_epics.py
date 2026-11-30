@@ -450,7 +450,7 @@ async def test_jobs_get_later_test_files_to_skip_and_tester_files_locked(store):
         )
         await executor_finishes(store, job.id, name=f"f{i}.txt")
     assert seen == [
-        (["tests/unit/test_m2.py"], []),
+        (["tests/unit/test_m1.py", "tests/unit/test_m2.py"], []),
         (["tests/unit/test_m2.py"], ["src/m0.py", "tests/unit/test_m0.py"]),
         ([], []),
     ]
@@ -461,18 +461,20 @@ async def test_pairs_tester_dev_already_served_tester_not_skipped(store):
     tasks = plan(4)
     tasks[0]["profile"] = S.PROFILE_TESTER
     tasks[2]["profile"] = S.PROFILE_TESTER
+    tasks[2]["depends_on"] = []
     await submit(store, tasks)
     seen = []
     for i in range(4):
         job = await claim(store)
-        seen.append(
-            (job.params[S.PARAM_EPIC_SKIP_TESTS], job.params[S.PARAM_EPIC_LOCKED])
-        )
+        seen.append((job.params[S.PARAM_EPIC_SKIP_TESTS], job.params[S.PARAM_EPIC_LOCKED]))
         await executor_finishes(store, job.id, name=f"f{i}.txt")
     assert seen == [
-        (["tests/unit/test_m2.py"], []),
-        (["tests/unit/test_m2.py"], ["src/m0.py", "tests/unit/test_m0.py"]),
-        ([], []),
+        (["tests/unit/test_m1.py", "tests/unit/test_m2.py", "tests/unit/test_m3.py"], []),
+        (
+            ["tests/unit/test_m2.py", "tests/unit/test_m3.py"],
+            ["src/m0.py", "tests/unit/test_m0.py"],
+        ),
+        (["tests/unit/test_m3.py"], []),
         ([], ["src/m0.py", "tests/unit/test_m0.py", "src/m2.py", "tests/unit/test_m2.py"]),
     ]
 

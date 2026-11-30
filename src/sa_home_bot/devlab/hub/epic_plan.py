@@ -51,25 +51,22 @@ def _transitive_deps(tasks: Sequence[Planned], index: int) -> set[int]:
 
 
 def later_test_files(tasks: Sequence[Planned], index: int) -> list[str]:
-    current_deps = _transitive_deps(tasks, index)
-    own_indices = {index} | current_deps
-    own = {path for i in own_indices for path in tasks[i].paths}
-    served_testers: set[int] = set()
-    for k in range(index):
-        if tasks[k].profile != protocol.PROFILE_TESTER:
-            served_testers.update(_transitive_deps(tasks, k))
-    result: list[str] = []
-    for j, task in enumerate(tasks):
-        if task.profile != protocol.PROFILE_TESTER:
-            continue
-        if j in current_deps:
-            continue
-        if j < index and j in served_testers:
-            continue
-        for path in plan_test_files(task.paths):
-            if path not in own:
-                result.append(path)
-    return list(dict.fromkeys(result))
+    deps = _transitive_deps(tasks, index)
+    own = {path for i in {index} | deps for path in tasks[i].paths}
+    served = {
+        dep
+        for k in range(index)
+        if tasks[k].profile != protocol.PROFILE_TESTER
+        for dep in _transitive_deps(tasks, k)
+    }
+    skipped = [
+        path
+        for j, task in enumerate(tasks)
+        if j > index
+        or (task.profile == protocol.PROFILE_TESTER and j not in deps and j not in served)
+        for path in plan_test_files(task.paths)
+    ]
+    return [path for path in dict.fromkeys(skipped) if path not in own]
 
 
 def tester_locked_files(tasks: Sequence[Planned], index: int) -> list[str]:

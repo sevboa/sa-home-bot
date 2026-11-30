@@ -3,7 +3,12 @@ from __future__ import annotations
 import pytest
 
 from sa_home_bot.devlab import protocol
-from sa_home_bot.devlab.hub.epic_plan import PlanTask, check_plan, plan_test_files
+from sa_home_bot.devlab.hub.epic_plan import (
+    PlanTask,
+    check_plan,
+    later_test_files,
+    plan_test_files,
+)
 
 
 def task(
@@ -115,7 +120,7 @@ def test_plan_test_files_only_matches_tests_dir_and_pattern():
                 task("d2", paths=["src/c.py", "tests/unit/test_c.py"], depends_on=[0]),
             ],
             0,
-            ["tests/unit/test_b.py"],
+            ["tests/unit/test_b.py", "tests/unit/test_c.py"],
         ),
         (
             [
@@ -151,7 +156,7 @@ def test_plan_test_files_only_matches_tests_dir_and_pattern():
                 task("d1", paths=["src/d.py", "tests/unit/test_d.py"], depends_on=[2]),
             ],
             1,
-            ["tests/unit/test_c.py"],
+            ["tests/unit/test_c.py", "tests/unit/test_d.py"],
         ),
         (
             [
@@ -170,7 +175,7 @@ def test_plan_test_files_only_matches_tests_dir_and_pattern():
                 task("d2", paths=["src/e.py", "tests/unit/test_e.py"], depends_on=[3]),
             ],
             2,
-            ["tests/unit/test_d.py"],
+            ["tests/unit/test_d.py", "tests/unit/test_e.py"],
         ),
         (
             [
@@ -183,7 +188,7 @@ def test_plan_test_files_only_matches_tests_dir_and_pattern():
                 task("d2", paths=["src/c.py", "tests/unit/test_c.py"], depends_on=[0]),
             ],
             0,
-            ["tests/unit/test_b.py"],
+            ["tests/unit/test_b.py", "tests/unit/test_c.py"],
         ),
         (
             [
@@ -238,6 +243,4 @@ def test_plan_test_files_only_matches_tests_dir_and_pattern():
     ],
 )
 def test_later_test_files(tasks, index, expected):
-    from sa_home_bot.devlab.hub.epic_plan import later_test_files
-
     assert later_test_files(tasks, index) == expected
