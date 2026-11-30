@@ -37,6 +37,7 @@ from sa_home_bot.devlab.agent.tools import (
     TOOL_FINISH,
     TOOL_STEP_DONE,
     TOOL_WRITE_FILE,
+    UNKNOWN_TOOL_EXAMPLE,
     ControlRequest,
     ToolBox,
     ToolError,
@@ -61,6 +62,11 @@ STEP_REJECTED = (
 CODE_NUDGE_TEXT = (
     "Ответ без вызова инструмента не принимается. Пиши код в execute; "
     'закончив, вызови в нём finish("итог").'
+)
+TEXT_CALL = re.compile(r"<tool_call>|^\s*[A-Za-z_]\w*\s*\(", re.MULTILINE)
+TEXT_CALL_TEXT = (
+    "Вызов пришёл текстом в ответе, а должен прийти вызовом инструмента (tool_calls); "
+    "текст ответа не выполняется"
 )
 CODE_FINISH_REJECTED = (
     f"{FINISH_REJECTED_HEAD}: исправь и снова вызови finish() в execute; "
@@ -453,8 +459,7 @@ class AgentLoop:
                         seg,
                         reason=f"модель {seg.idle} раз ответила без инструментов",
                     )
-                nudge = CODE_NUDGE_TEXT if self._tools.code_mode else NUDGE_TEXT
-                messages.append({"role": "user", "content": nudge})
+                messages.append({"role": "user", "content": self._nudge(reply.content)})
                 continue
             seg.idle = 0
             reply_index = len(messages) - 1
@@ -485,6 +490,11 @@ class AgentLoop:
                     reason=question,
                     dialog=Dialog(messages=messages, question=question, call_id=call_id),
                 )
+
+    def _nudge(self, content: str | None) -> str:
+        if TEXT_CALL.search(content or ""):
+            return TEXT_CALL_TEXT + (UNKNOWN_TOOL_EXAMPLE if self._tools.code_mode else "")
+        return CODE_NUDGE_TEXT if self._tools.code_mode else NUDGE_TEXT
 
     def _collapse_repeat(self, messages: list[dict[str, Any]], index: int, seg: Segment) -> None:
         del messages[index:]

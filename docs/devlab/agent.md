@@ -65,6 +65,9 @@
   инструментов», любой известный вызов обнуляет счёт. Повод: glm-xs ломал вызовы в `execute(code`,
   `ls()`, и страж повторов останавливал задание на 7-м шаге (avkvju). Тесты:
   `tests/unit/test_devlab_agent_bad_call.py`.
+- Вызов инструмента текстом (2026-11-30): ответ без `tool_calls`, где есть `<tool_call>` или строка
+  начинается с `имя(`, получает вместо общего напоминания `TEXT_CALL_TEXT`, в Code Mode — с примером
+  `execute`; счёт пустых ответов прежний. Тесты: `tests/unit/test_devlab_agent_text_call.py`.
 - `ModelError` завершает цикл `MODEL_FAILED` с причиной; повтор и смена модели решает вызывающий
   (60.5.4–60.5.6). Токены считаются по всем ответам, в `AgentResult`.
 - Исходы: `FINISHED`, `ASKED`, `MODEL_FAILED`, `CONTEXT_OVERFLOW`, `STUCK`.
