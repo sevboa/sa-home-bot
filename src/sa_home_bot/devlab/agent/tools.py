@@ -428,7 +428,16 @@ class ToolBox:
             raise ToolError(SCRIPT_ONLY_TEXT)
         handler = self._handlers.get(name)
         if handler is None:
-            raise ToolError(f"неизвестный инструмент {name!r}")
+            tools_list = ", ".join(
+                f"{d['function']['name']}" for d in self.definitions
+            )
+            example = (
+                f"Пример правильного вызова: {TOOL_EXECUTE}(code='print(\"hello\")')"
+            )
+            raise ToolError(
+                f"неизвестный инструмент {name!r}. Доступные инструменты: {tools_list}. "
+                f"{example}"
+            )
         try:
             result = await handler(args)
         except SandboxPathError as exc:
