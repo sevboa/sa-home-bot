@@ -119,7 +119,7 @@ CODE_REPEAT_TURN = (
 REPEAT_REASON = "модель повторяет {call}"
 REPEAT_SKIPPED = "не выполнено: стоп-кран на повторах"
 UNKNOWN_TOOL_LIMIT = 3
-UNKNOWN_TOOL_CRANE = "модель шлёт вызовы неизвестных инструментов"
+UNKNOWN_TOOL_REASON = "модель шлёт вызовы неизвестных инструментов"
 RECENT_CALLS_WINDOW = 6
 REPEAT_TURNS = 2
 OVERFLOW_REASON = (
@@ -551,8 +551,9 @@ class AgentLoop:
             return await self._step_done(args, seg), None
         if call.name == TOOL_ASK_OWNER:
             return self._ask(args, seg), None
-        if not self._is_known_tool(call.name):
-            return await self._handle_unknown_tool(call.name, seg)
+        if not self._tools.knows(call.name):
+            return self._unknown_tool(call.name, seg), None
+        seg.unknown_calls = 0
         repeats, entry = await self._count_repeats(call, args, seg)
         if self._count_near(call, args, seg):
             seg.near_hit = True
@@ -567,7 +568,6 @@ class AgentLoop:
             template = CODE_REPEAT_TURN if self._tools.code_mode else REPEAT_TURN
             return template.format(number=seg.turn_number), None
         text, summary = await self._run_tool(call, args, seg)
-        seg.unknown_calls = 0
         if call.name not in READ_ONLY_TOOLS:
             seg.tree_fingerprint = None
         number = seg.steps
@@ -581,28 +581,12 @@ class AgentLoop:
             seg.near_number = number
         return text, summary
 
-    def _is_known_tool(self, name: str) -> bool:
-        for definition in self._tools.definitions:
-            if definition["function"]["name"] == name:
-                return True
-        return False
-
-    async def _handle_unknown_tool(self, name: str, seg: Segment) -> tuple[str, str | None]:
+    def _unknown_tool(self, name: str, seg: Segment) -> str:
         seg.unknown_calls += 1
         if seg.unknown_calls >= UNKNOWN_TOOL_LIMIT:
-            seg.repeat_reason = UNKNOWN_TOOL_CRANE
-            return REPEAT_SKIPPED, None
-        tools_list = ", ".join(
-            f"{d['function']['name']}" for d in self._tools.definitions
-        )
-        example = (
-            f"Пример правильного вызова: {TOOL_EXECUTE}(code='print(\"hello\")')"
-        )
-        hint = (
-            f"ошибка: неизвестный инструмент {name!r}. Доступные инструменты: {tools_list}. "
-            f"{example}. Этот вызов не считается повтором."
-        )
-        return hint, None
+            seg.repeat_reason = UNKNOWN_TOOL_REASON
+            return REPEAT_SKIPPED
+        return f"ошибка: {self._tools.unknown_text(name)}"
 
     async def _count_repeats(
         self, call: ToolCall, args: dict[str, Any], seg: Segment

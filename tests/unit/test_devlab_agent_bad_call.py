@@ -2,189 +2,103 @@ from __future__ import annotations
 
 import sys
 
+import pytest
+
 from sa_home_bot.devlab.agent.guard import FinishGuard
 from sa_home_bot.devlab.agent.loop import (
     REPEAT_SKIPPED,
-    UNKNOWN_TOOL_CRANE,
-    AgentLimits,
+    UNKNOWN_TOOL_REASON,
     AgentLoop,
     AgentStatus,
     Crane,
 )
 from sa_home_bot.devlab.agent.sandbox import LocalSandbox
 from sa_home_bot.devlab.agent.spec import AgentSpec
-from sa_home_bot.devlab.agent.tools import TOOL_EXECUTE, TOOL_FINISH, ToolBox
+from sa_home_bot.devlab.agent.tools import (
+    SCRIPT_TOOL_NOTE,
+    TOOL_EXECUTE,
+    TOOL_FINISH,
+    TOOL_LIST_FILES,
+    ToolBox,
+)
 from tests.unit.support.fakes import ScriptedChatModel, tool_reply
 
 GREEN_TEST = (sys.executable, "-c", "import sys; sys.exit(0)")
-DEFAULT_FILES = {"src/app.py": "VALUE = 1\n"}
 
 
-def make_loop(
-    tmp_path,
-    model,
-    spec=None,
-    limits=None,
-    files=None,
-):
-    for name, text in (files or DEFAULT_FILES).items():
-        target = tmp_path / name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text)
-    spec = spec or AgentSpec(test_argv=GREEN_TEST, diff_prefixes=("src/",), allow_no_changes=True)
-    sandbox = LocalSandbox(tmp_path)
-    loop = AgentLoop(
-        model,
-        ToolBox(sandbox, spec),
-        FinishGuard(sandbox, spec),
-        limits,
-    )
-    return loop, sandbox
-
-
-def make_code_mode_loop(
-    tmp_path,
-    model,
-    spec=None,
-    limits=None,
-    files=None,
-):
-    for name, text in (files or DEFAULT_FILES).items():
-        target = tmp_path / name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text)
-    spec = spec or AgentSpec(
-        test_argv=GREEN_TEST, diff_prefixes=("src/",), allow_no_changes=True, code_mode=True
+def make_loop(tmp_path, model, code_mode=False):
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src/app.py").write_text("VALUE = 1\n")
+    spec = AgentSpec(
+        test_argv=GREEN_TEST, diff_prefixes=("src/",), allow_no_changes=True, code_mode=code_mode
     )
     sandbox = LocalSandbox(tmp_path)
-    loop = AgentLoop(
-        model,
-        ToolBox(sandbox, spec),
-        FinishGuard(sandbox, spec),
-        limits,
-    )
-    return loop, sandbox
+    return AgentLoop(model, ToolBox(sandbox, spec), FinishGuard(sandbox, spec))
 
 
-async def test_unknown_tool_hint_and_no_repeat(tmp_path):
+def tool_results(model):
+    return [m["content"] for m in model.seen[-1] if m["role"] == "tool"]
+
+
+@pytest.mark.parametrize(
+    ("code_mode", "known", "expected"),
+    [
+        (False, (TOOL_LIST_FILES, {"prefix": "src/"}), ["инструменты:", TOOL_LIST_FILES]),
+        (True, (TOOL_EXECUTE, {"code": "print(1)"}), [TOOL_EXECUTE, "аргументом code"]),
+    ],
+)
+async def test_unknown_tool_gets_hint_and_is_not_a_repeat(tmp_path, code_mode, known, expected):
     model = ScriptedChatModel(
-        tool_reply("unknown_tool", "c1", arg="value"),
+        tool_reply("execute(code", "c1"),
+        tool_reply("execute(code", "c2"),
+        tool_reply(known[0], "c3", **known[1]),
+        tool_reply(TOOL_FINISH, "c4", summary="done"),
+    )
+    result = await make_loop(tmp_path, model, code_mode).run("rules", "task")
+    assert result.status is AgentStatus.FINISHED
+    first, second = tool_results(model)[:2]
+    assert first == second
+    assert first.startswith("ошибка: неизвестный инструмент 'execute(code'")
+    assert all(part in first for part in expected)
+    assert "уже делал" not in second
+
+
+async def test_three_unknown_in_a_row_stop_with_own_reason(tmp_path):
+    model = ScriptedChatModel(
+        tool_reply("ls()", "c1"),
+        tool_reply("glob", "c2"),
+        tool_reply("ls()", "c3"),
+        tool_reply(TOOL_FINISH, "c4", summary="done"),
+    )
+    result = await make_loop(tmp_path, model).run("rules", "task")
+    assert result.status is AgentStatus.ASKED
+    assert result.crane is Crane.REPEAT
+    assert UNKNOWN_TOOL_REASON in result.reason
+    assert UNKNOWN_TOOL_REASON in result.dialog.question
+    assert [m["content"] for m in result.dialog.messages if m["role"] == "tool"][-1] == (
+        REPEAT_SKIPPED
+    )
+
+
+async def test_known_call_resets_unknown_count(tmp_path):
+    model = ScriptedChatModel(
+        tool_reply("ls()", "c1"),
+        tool_reply("ls()", "c2"),
+        tool_reply(TOOL_LIST_FILES, "c3", prefix="src/"),
+        tool_reply("ls()", "c4"),
+        tool_reply("ls()", "c5"),
+        tool_reply(TOOL_FINISH, "c6", summary="done"),
+    )
+    result = await make_loop(tmp_path, model).run("rules", "task")
+    assert result.status is AgentStatus.FINISHED
+
+
+async def test_script_function_called_directly_still_runs_in_code_mode(tmp_path):
+    model = ScriptedChatModel(
+        tool_reply("read", "c1", path="src/app.py"),
         tool_reply(TOOL_FINISH, "c2", summary="done"),
     )
-    loop, _ = make_loop(tmp_path, model)
-    result = await loop.run("rules", "task")
+    result = await make_loop(tmp_path, model, code_mode=True).run("rules", "task")
     assert result.status is AgentStatus.FINISHED
-
-    unknown_result = model.seen[1][-1]["content"]
-    assert "ошибка: неизвестный инструмент 'unknown_tool'" in unknown_result
-    assert "Доступные инструменты:" in unknown_result
-    assert "list_files" in unknown_result
-    assert "Пример правильного вызова:" in unknown_result
-    assert "execute(code=" in unknown_result
-    assert "Этот вызов не считается повтором" in unknown_result
-
-
-async def test_three_unknown_tools_triggers_crane(tmp_path):
-    model = ScriptedChatModel(
-        tool_reply("bad_tool_1", "c1"),
-        tool_reply("bad_tool_2", "c2"),
-        tool_reply("bad_tool_3", "c3"),
-        tool_reply(TOOL_FINISH, "c4", summary="done"),
-    )
-    limits = AgentLimits(max_steps=10)
-    loop, _ = make_loop(tmp_path, model, limits=limits)
-    result = await loop.run("rules", "task")
-
-    assert result.status is AgentStatus.ASKED
-    assert result.crane is Crane.REPEAT
-    assert UNKNOWN_TOOL_CRANE in result.reason
-
-    tool_messages = [m for m in result.dialog.messages if m["role"] == "tool"]
-    third_tool_result = tool_messages[-1]["content"]
-    assert third_tool_result == REPEAT_SKIPPED
-
-
-async def test_valid_tool_resets_unknown_counter(tmp_path):
-    model = ScriptedChatModel(
-        tool_reply("bad_tool_1", "c1"),
-        tool_reply("list_files", "c2", prefix="src/"),
-        tool_reply("bad_tool_2", "c3"),
-        tool_reply("bad_tool_3", "c4"),
-        tool_reply(TOOL_FINISH, "c5", summary="done"),
-    )
-    limits = AgentLimits(max_steps=10)
-    loop, _ = make_loop(tmp_path, model, limits=limits)
-    result = await loop.run("rules", "task")
-
-    assert result.status is AgentStatus.FINISHED
-
-    first_result = model.seen[1][-1]["content"]
-    assert "ошибка: неизвестный инструмент 'bad_tool_1'" in first_result
-    assert "Этот вызов не считается повтором" in first_result
-
-    third_result = model.seen[3][-1]["content"]
-    assert "ошибка: неизвестный инструмент 'bad_tool_2'" in third_result
-    assert "Этот вызов не считается повтором" in third_result
-
-    fifth_result = model.seen[4][-1]["content"]
-    assert "ошибка: неизвестный инструмент 'bad_tool_3'" in fifth_result
-    assert "Этот вызов не считается повтором" in fifth_result
-
-
-async def test_unknown_tool_not_in_recent_calls(tmp_path):
-    model = ScriptedChatModel(
-        tool_reply("bad_tool", "c1"),
-        tool_reply("bad_tool", "c2"),
-        tool_reply("list_files", "c3", prefix="src/"),
-        tool_reply(TOOL_FINISH, "c4", summary="done"),
-    )
-    loop, _ = make_loop(tmp_path, model)
-    result = await loop.run("rules", "task")
-
-    assert result.status is AgentStatus.FINISHED
-
-    first_result = model.seen[1][-1]["content"]
-    second_result = model.seen[2][-1]["content"]
-    assert "ошибка: неизвестный инструмент 'bad_tool'" in first_result
-    assert "ошибка: неизвестный инструмент 'bad_tool'" in second_result
-    assert "Этот вызов не считается повтором" in first_result
-    assert "Этот вызов не считается повтором" in second_result
-    assert "Этот вызов ты уже делал" not in first_result
-    assert "Этот вызов ты уже делал" not in second_result
-
-
-async def test_unknown_tool_in_code_mode(tmp_path):
-    model = ScriptedChatModel(
-        tool_reply("unknown_in_code_mode", "c1"),
-        tool_reply(TOOL_EXECUTE, "c2", code='print("hello")'),
-        tool_reply(TOOL_FINISH, "c3", summary="done"),
-    )
-    loop, _ = make_code_mode_loop(tmp_path, model)
-    result = await loop.run("rules", "task")
-
-    assert result.status is AgentStatus.FINISHED
-    unknown_result = model.seen[1][-1]["content"]
-    assert "ошибка: неизвестный инструмент 'unknown_in_code_mode'" in unknown_result
-    assert "search" in unknown_result
-    assert TOOL_EXECUTE in unknown_result
-    assert "Пример правильного вызова:" in unknown_result
-
-
-async def test_unknown_tool_crane_question_format(tmp_path):
-    model = ScriptedChatModel(
-        tool_reply("bad1", "c1"),
-        tool_reply("bad2", "c2"),
-        tool_reply("bad3", "c3"),
-        tool_reply(TOOL_FINISH, "c4", summary="done"),
-    )
-    limits = AgentLimits(max_steps=10)
-    loop, _ = make_loop(tmp_path, model, limits=limits)
-    result = await loop.run("rules", "task")
-
-    assert result.status is AgentStatus.ASKED
-    assert result.crane is Crane.REPEAT
-    assert result.dialog is not None
-    assert "Стоп-кран:" in result.dialog.question
-    assert UNKNOWN_TOOL_CRANE in result.dialog.question
-    assert "Продолжить" in result.dialog.question
-    assert "остановить" in result.dialog.question
+    first = tool_results(model)[0]
+    assert first.startswith(SCRIPT_TOOL_NOTE.format(name="read"))

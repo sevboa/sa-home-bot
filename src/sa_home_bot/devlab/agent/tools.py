@@ -76,6 +76,11 @@ SCRIPT_ONLY_TEXT = (
     f"а нужные функции ищи через {TOOL_SEARCH}"
 )
 SEARCH_EMPTY = 'функций с таким словом нет; search("") покажет все'
+UNKNOWN_TOOL_TEXT = "неизвестный инструмент {name!r}; инструменты: {names}"
+UNKNOWN_TOOL_EXAMPLE = (
+    f"; код запускается инструментом {TOOL_EXECUTE} с аргументом code — строкой Python, "
+    'например print(read("src/app.py"))'
+)
 
 LIST_MAX_ENTRIES = 200
 READ_MIN_LINES = 200
@@ -414,6 +419,16 @@ class ToolBox:
             return [SEARCH_DEFINITION, EXECUTE_DEFINITION]
         return TOOL_DEFINITIONS
 
+    def knows(self, name: str) -> bool:
+        if self._spec.code_mode and (name in self._script_names or name in PLAIN_TOOLS):
+            return True
+        return name in self._handlers
+
+    def unknown_text(self, name: str) -> str:
+        names = ", ".join(definition["function"]["name"] for definition in self.definitions)
+        text = UNKNOWN_TOOL_TEXT.format(name=name, names=names)
+        return text + UNKNOWN_TOOL_EXAMPLE if self._spec.code_mode else text
+
     async def tree_fingerprint(self) -> str:
         changed = await self._sandbox.changed_digests()
         return hashlib.sha256(json.dumps(changed, sort_keys=True).encode()).hexdigest()
@@ -428,16 +443,7 @@ class ToolBox:
             raise ToolError(SCRIPT_ONLY_TEXT)
         handler = self._handlers.get(name)
         if handler is None:
-            tools_list = ", ".join(
-                f"{d['function']['name']}" for d in self.definitions
-            )
-            example = (
-                f"Пример правильного вызова: {TOOL_EXECUTE}(code='print(\"hello\")')"
-            )
-            raise ToolError(
-                f"неизвестный инструмент {name!r}. Доступные инструменты: {tools_list}. "
-                f"{example}"
-            )
+            raise ToolError(self.unknown_text(name))
         try:
             result = await handler(args)
         except SandboxPathError as exc:
