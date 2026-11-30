@@ -912,11 +912,12 @@ class HubQueue:
                 self._check_transition(job, protocol.STATUS_RUNNING)
                 await self._set_status(conn, job, protocol.STATUS_RUNNING)
             elif kind == protocol.MSG_RESUME:
-                self._check_transition(job, protocol.STATUS_QUEUED)
+                if job.status != protocol.STATUS_QUEUED:
+                    self._check_transition(job, protocol.STATUS_QUEUED)
+                    await self._set_status(conn, job, protocol.STATUS_QUEUED)
                 model = payload.get(protocol.PAYLOAD_MODEL)
                 if model is not None and (not isinstance(model, str) or not model.strip()):
                     raise HubError("model: непустая строка")
-                await self._set_status(conn, job, protocol.STATUS_QUEUED)
                 text = payload.get(protocol.PAYLOAD_TEXT)
                 remarks = text.strip() if isinstance(text, str) else ""
                 params = {
