@@ -139,7 +139,8 @@ def test_transition_table_covers_all_statuses():
 async def test_client_actions_follow_transition_table(queue, status, kind):
     job = await SETUPS[status](queue)
     allowed = CLIENT_ACTIONS[kind] in S.TRANSITIONS[status]
-    if allowed:
+    resume_queued = kind == S.MSG_RESUME and status == S.STATUS_QUEUED
+    if allowed or resume_queued:
         await queue.post_from_client(CLIENT, job.id, kind)
         assert (await queue.get_job(job.id)).status == CLIENT_ACTIONS[kind]
     else:
@@ -224,6 +225,54 @@ async def test_resume_preserves_profile(queue):
     await queue.post_from_client(CLIENT, job.id, S.MSG_RESUME, {S.PAYLOAD_TEXT: "замечание"})
     resumed = await queue.get_job(job.id)
     assert resumed.params[S.PARAM_PROFILE] == "executor"
+
+
+async def test_resume_queued_replaces_remarks_and_model(queue):
+    job = await submit(queue)
+    assert job.status == S.STATUS_QUEUED
+
+    await queue.post_from_client(
+        CLIENT, job.id, S.MSG_RESUME, {S.PAYLOAD_TEXT: "first remark", S.PAYLOAD_MODEL: OTHER_MODEL}
+    )
+    resumed = await queue.get_job(job.id)
+    assert resumed.status == S.STATUS_QUEUED
+    assert resumed.model == OTHER_MODEL
+    assert resumed.params[S.PARAM_REMARKS] == "first remark"
+    assert resumed.finished is None
+
+    await queue.post_from_client(
+        CLIENT, job.id, S.MSG_RESUME, {S.PAYLOAD_TEXT: "second remark", S.PAYLOAD_MODEL: MODEL}
+    )
+    resumed = await queue.get_job(job.id)
+    assert resumed.status == S.STATUS_QUEUED
+    assert resumed.model == MODEL
+    assert resumed.params[S.PARAM_REMARKS] == "second remark"
+
+    await queue.post_from_client(CLIENT, job.id, S.MSG_RESUME, {S.PAYLOAD_TEXT: "   "})
+    resumed = await queue.get_job(job.id)
+    assert S.PARAM_REMARKS not in resumed.params
+    assert resumed.model == MODEL
+
+
+async def test_resume_queued_preserves_queue_order(queue):
+    job1 = await submit(queue, priority=5)
+    job2 = await submit(queue, priority=5)
+    job3 = await submit(queue, priority=5)
+
+    assert [j.id for j in await queue.list_jobs(statuses=[S.STATUS_QUEUED])] == [
+        job1.id,
+        job2.id,
+        job3.id,
+    ]
+
+    await queue.post_from_client(CLIENT, job3.id, S.MSG_RESUME, {S.PAYLOAD_TEXT: "remark"})
+
+    queued = await queue.list_jobs(statuses=[S.STATUS_QUEUED])
+    assert [j.id for j in queued] == [job1.id, job2.id, job3.id]
+    assert queued[2].params[S.PARAM_REMARKS] == "remark"
+
+    order = [(await queue.claim(EXECUTOR, [MODEL])).id for _ in range(3)]
+    assert order == [job1.id, job2.id, job3.id]
 
 
 async def test_claim_order_priority_then_age(queue):
