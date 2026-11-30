@@ -118,6 +118,8 @@ CODE_REPEAT_TURN = (
 )
 REPEAT_REASON = "модель повторяет {call}"
 REPEAT_SKIPPED = "не выполнено: стоп-кран на повторах"
+UNKNOWN_TOOL_LIMIT = 3
+UNKNOWN_TOOL_REASON = "модель шлёт вызовы неизвестных инструментов"
 RECENT_CALLS_WINDOW = 6
 REPEAT_TURNS = 2
 OVERFLOW_REASON = (
@@ -206,6 +208,7 @@ class Segment:
     repeat_reason: str | None = None
     tree_fingerprint: str | None = None
     context_tokens: int = 0
+    unknown_calls: int = 0
 
 
 def _finish_signature(failures: list[str]) -> str:
@@ -548,6 +551,9 @@ class AgentLoop:
             return await self._step_done(args, seg), None
         if call.name == TOOL_ASK_OWNER:
             return self._ask(args, seg), None
+        if not self._tools.knows(call.name):
+            return self._unknown_tool(call.name, seg), None
+        seg.unknown_calls = 0
         repeats, entry = await self._count_repeats(call, args, seg)
         if self._count_near(call, args, seg):
             seg.near_hit = True
@@ -574,6 +580,13 @@ class AgentLoop:
         if seg.near_count == 1:
             seg.near_number = number
         return text, summary
+
+    def _unknown_tool(self, name: str, seg: Segment) -> str:
+        seg.unknown_calls += 1
+        if seg.unknown_calls >= UNKNOWN_TOOL_LIMIT:
+            seg.repeat_reason = UNKNOWN_TOOL_REASON
+            return REPEAT_SKIPPED
+        return f"ошибка: {self._tools.unknown_text(name)}"
 
     async def _count_repeats(
         self, call: ToolCall, args: dict[str, Any], seg: Segment
