@@ -136,11 +136,10 @@ description: Отдать задачу агенту-разработчику н�
 
 ## Фича эпиком
 Для крупной фичи: заданию `profile=architect` (высокий `priority`, `base_branch=base/<имя>`) нужен результат
-и критерий, в конце путь `plans/<имя>.json`. План — JSON-список `{title, task, profile, paths, depends_on}`:
+и критерий, в конце путь `plans/<имя>.json`. План — JSON-список `{title, goal, example, sources, bounds, profile, paths, depends_on}`:
 сначала `tester` (каждому новый тест-файл, имя в тексте), потом `executor-code`; задача ~1000 знаков
 (>1500 отклонят). План читает и проверяет управляющий (сам план в эпик не превращается), затем
-`devlab_epic_submit(project, base_branch, tasks)`: у каждой задачи `title`, `model`, `paths`,
-`depends_on` и вместо `task` разделы плана полями `goal`, `example`, `sources`, `bounds`. Эпик идёт
+`devlab_epic_submit(project, base_branch, tasks)`: задачи плана как есть, у каждой ещё `model`. Эпик идёт
 с `priority` 0 и ждёт чужую очередь. Полный порядок и подводные камни: `docs/devlab/epic.md`.
 
 ## Запреты

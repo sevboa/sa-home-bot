@@ -16,7 +16,8 @@ from sa_home_bot.devlab.agent.sandbox import (
 from sa_home_bot.devlab.agent.spec import AgentSpec
 from sa_home_bot.devlab.agent.tools import changed_test_files, without_xdist
 from sa_home_bot.devlab.hub.epic_plan import PlanTask, check_plan, plan_test_files
-from sa_home_bot.devlab.protocol import RED_TESTS_ITEM, RED_TESTS_MARKER, TASK_LONG_CHARS
+from sa_home_bot.devlab.hub.task_parts import compose_task, part_reasons
+from sa_home_bot.devlab.protocol import RED_TESTS_ITEM, RED_TESTS_MARKER
 
 VERDICT_ACCEPTED = "ВЕРДИКТ: принято"
 VERDICT_REWORK = "ВЕРДИКТ: доработать"
@@ -26,11 +27,7 @@ BASE_RED_NOTE = "красные на базе, не блокируют: {tests}"
 PhaseListener = Callable[[bool], None]
 PLANS_DIR = "plans/"
 PLAN_SUFFIX = ".json"
-PLAN_HINT = (
-    "Задача говорит, что должно работать, и чем это проверить (тест-файл); "
-    "длинную — раздели на несколько"
-)
-PLAN_FIELDS = ("title", "task", "paths")
+PLAN_FIELDS = ("title", "paths")
 COLLECT_ARGS = ("--collect-only", "-q")
 COLLECT_BROKEN = (
     "тест не собирается (ошибка на уровне модуля), а тесты до кода обязаны собираться:\n"
@@ -61,16 +58,19 @@ def _plan_tasks(name: str, raw: bytes) -> tuple[list[PlanTask], str]:
         missing = [key for key in PLAN_FIELDS if key not in item]
         if missing:
             return [], f"{name}: в элементе {index} нет полей {', '.join(missing)}"
+        parts = part_reasons(item)
+        if parts:
+            return [], f"{name}: элемент {index}: {'; '.join(parts)}"
         paths, deps = item["paths"], item.get("depends_on", [])
-        if not isinstance(item["title"], str) or not isinstance(item["task"], str):
-            return [], f"{name}: в элементе {index} title и task должны быть строками"
+        if not isinstance(item["title"], str):
+            return [], f"{name}: в элементе {index} title должен быть строкой"
         if not _is_list_of(paths, str) or not _is_list_of(deps, int):
             return [], f"{name}: в элементе {index} paths и depends_on должны быть списками"
         fields = {"profile": item["profile"]} if isinstance(item.get("profile"), str) else {}
         tasks.append(
             PlanTask(
                 title=item["title"],
-                task=item["task"],
+                task=compose_task(item),
                 model="",
                 paths=tuple(paths),
                 depends_on=tuple(deps),
@@ -163,11 +163,7 @@ class FinishGuard:
                 continue
             tasks, error = _plan_tasks(path, raw)
             reasons = [error] if error else check_plan(tasks, existing)
-            long = sum(len(task.task) > TASK_LONG_CHARS for task in tasks)
-            failures += [
-                f"план {reason}. {PLAN_HINT}" if i < long else f"план {reason}"
-                for i, reason in enumerate(reasons)
-            ]
+            failures += [f"план {reason}" for reason in reasons]
         return failures
 
     async def verify(self) -> list[str]:

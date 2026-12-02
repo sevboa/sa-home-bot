@@ -14,6 +14,7 @@ from sa_home_bot.devlab.hub.task_parts import (
     DESCRIPTIONS,
     FORBIDDEN_NOTE,
     LEGACY_TASK_HINT,
+    LONG_TASK_HINT,
     compose_task,
     part_reasons,
 )
@@ -124,8 +125,7 @@ def check_task_length(task: str) -> None:
     if len(task) > protocol.TASK_LONG_CHARS:
         raise HubError(
             f"Задача длинная ({len(task)} знаков > {protocol.TASK_LONG_CHARS}), не поставлена:"
-            " сократи goal, example, sources и bounds;"
-            " правила проекта и шаги не повторяй."
+            f" {LONG_TASK_HINT}."
         )
 
 

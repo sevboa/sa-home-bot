@@ -52,8 +52,8 @@
 Крупная фича идёт эпиком: заданием `profile=architect` (высокий `priority`, `base_branch=base/<имя>`)
 архитектор пишет план в `plans/<имя>.json`; план читает и проверяет управляющий (сам в эпик он не
 превращается), потом `devlab_epic_submit(project, base_branch, tasks)`.
-Задача плана: `{title, task, profile, paths, depends_on}`; в submit разделы `task` идут полями
-`goal`, `example`, `sources`, `bounds`, у каждой ещё `model`. Сначала
+Задача плана: `{title, goal, example, sources, bounds, profile, paths, depends_on}`, как в submit;
+в submit у каждой ещё `model`. Сначала
 задачи `tester` (свой новый тест-файл, имя в тексте), потом `executor-code`. Собранный текст задачи ~1000 знаков,
 больше 1500 отклоняется. `depends_on` — индексы с нуля. Задачи эпика идут по очереди в ветке `epic/<id>`
 с `priority` 0 и ждут чужие более приоритетные; приоритет поставленного не меняется (только `stop` и
