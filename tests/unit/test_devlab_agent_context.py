@@ -270,12 +270,11 @@ def test_last_unit_reasoning_is_dropped_when_it_alone_overflows():
     assert_valid(messages)
 
 
-def test_folded_marker_tells_what_to_do():
+def test_folded_marker_states_fact():
     marker = FOLDED_OUTPUT.format(size=7)
     assert marker.startswith(FOLDED_OUTPUT_PREFIX)
     assert "7 симв." in marker
-    assert "из переменных" in marker
-    assert "grep" in marker
+    assert "повтор этого вызова выполняется заново" in marker
 
 
 @pytest.mark.parametrize("keep_recent", [0, 1, 4])

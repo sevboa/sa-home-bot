@@ -8,7 +8,8 @@ from sa_home_bot.devlab.agent.script import worker_argv
 from sa_home_bot.devlab.agent.spec import AgentSpec
 from sa_home_bot.devlab.agent.tools import TOOL_EXECUTE, ToolBox
 
-REFUSAL = "Сначала запиши черновик результата в plans/"
+REFUSAL = "Чтение не выполнено. В plans/ нет черновика"
+OVER = "[лимит чтений превышен:"
 
 
 @pytest.fixture(autouse=True)
@@ -42,8 +43,10 @@ async def test_reads_work_until_threshold_then_refused(project):
     assert REFUSAL not in await run(box, "read('src/a.py')\nread('src/a.py')")
     for call in ("read('src/a.py')", "grep('value')", "ls()", "read_many(['src/a.py'])"):
         assert REFUSAL in await run(box, call)
-    assert ": что знаешь уже сейчас, пусть неполный. Потом читай код и уточняй файл." in await run(
-        box, "read('src/a.py')"
+    refused = await run(box, "read('src/a.py')")
+    assert refused == (
+        "Чтение не выполнено. В plans/ нет черновика, а чтений до черновика 2.\n"
+        "Лимит сбрасывается при записи файла в plans/."
     )
 
 
@@ -100,12 +103,15 @@ async def test_reads_refused_again_until_result_changes(project):
     box = toolbox(project, draft_after_reads=2)
     await run(box, "write('plans/p.md', 'черновик')")
     assert REFUSAL not in await run(box, "read('src/a.py')\nread('src/a.py')")
-    refused = await run(box, "read('src/a.py')")
-    assert "2 чтений без правки результата: уточни файл в plans/" in refused
+    over = await run(box, "print(read('src/a.py'))")
+    assert over == (
+        "value = 1\n\n[лимит чтений превышен: 3 чтений подряд без правки plans/, лимит 2; "
+        "чтения выполнены. Лимит сбрасывается при записи файла в plans/.]"
+    )
     await run(box, "write('plans/p.md', 'черновик')")
-    assert "без правки результата" in await run(box, "read('src/a.py')")
+    assert OVER in await run(box, "read('src/a.py')")
     await run(box, "write('plans/p.md', 'черновик и задача')")
-    assert "без правки результата" not in await run(box, "read('src/a.py')")
+    assert OVER not in await run(box, "read('src/a.py')")
 
 
 @pytest.mark.parametrize(
@@ -123,7 +129,7 @@ async def test_any_write_under_prefix_counts_as_draft(project, code):
     out = await run(box, code + "\nprint(read('src/a.py'))")
     assert REFUSAL not in out
     assert "value = 1" in out
-    assert "без правки результата" in await run(box, "read('src/a.py')")
+    assert OVER in await run(box, "read('src/a.py')")
 
 
 async def test_rewriting_same_text_by_open_does_not_reset(project):
@@ -131,5 +137,5 @@ async def test_rewriting_same_text_by_open_does_not_reset(project):
     rewrite = "import pathlib\npathlib.Path('plans/p.md').write_text('черновик')"
     await run(box, rewrite)
     assert REFUSAL not in await run(box, "read('src/a.py')")
-    assert "без правки результата" in await run(box, "read('src/a.py')")
-    assert "без правки результата" in await run(box, rewrite + "\nread('src/a.py')")
+    assert OVER in await run(box, "read('src/a.py')")
+    assert OVER in await run(box, rewrite + "\nread('src/a.py')")

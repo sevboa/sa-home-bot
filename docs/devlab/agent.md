@@ -1011,6 +1011,50 @@ mtime, при изменении sha256 содержимого) со снимк�
 - Тесты: `tests/unit/test_devlab_draft_tests.py` (`test_stub_write_does_not_lift_restriction`,
   `test_growth_lifts_but_repeat_does_not`, `test_base_tests_do_not_count_but_own_do`).
 
+### Ответы среды по правилу «факт, правило, условие снятия» (2026-12-03)
+Зачем: архитектор xhfwrb (`/mnt/data/devlab/logs/xhfwrb/steps.jsonl`, шаги 17–46) 30 раз подряд
+слал grep и каждый раз получал шесть строк трейсбека под «[скрипт упал]» с указанием «уточни файл…
+потом читай дальше». Указание он не выполнял, а повтор отказа петля не ловила: код каждый раз
+отличался на строку. Правило ответов: `docs/devlab/codemode-prompt.md`, раздел «Ответы среды».
+
+- Отказ среды в скрипте (`EditError`: стражи путей, черновик, `edit` с неоднозначным `old`,
+  ошибки хоста, запрет процессов) печатается одной строкой текста, без трейсбека и без
+  `SCRIPT_FAILED_HEAD`; `failed` = false, текст уходит в `ScriptRun.refusal` →
+  `ToolOutcome.refusal`. `StepRejected` печатается как `StepRejected: <причина>`, тоже без
+  трейсбека. Настоящая ошибка в коде модели (`NameError`, `ZeroDivisionError`…) по-прежнему
+  с трейсбеком и «[скрипт упал]». `subprocess`/`os.system` теперь бросают `EditError`, а не
+  `PermissionError`.
+- Черновик: до первого черновика чтение сверх лимита не выполняется, ответ
+  «Чтение не выполнено. В plans/ нет черновика, а чтений до черновика 4.\nЛимит сбрасывается при
+  записи файла в plans/.» (у тестера с `draft_needs_tests` — «В tests/ нет нового теста…», сброс,
+  когда появляется новая функция `test_`). После черновика чтение сверх лимита **выполняется**, а в
+  конец вывода скрипта (`_over_limit_note`) дописывается «[лимит чтений превышен: N чтений подряд
+  без правки plans/, лимит 4; чтения выполнены. Лимит сбрасывается при записи файла в plans/.]».
+  Так скользящий лимит больше не запирает модель.
+- Повтор отказа ловится как повтор успешного вызова: `AgentLoop._refusal_repeat` ключует отказ по
+  (текст отказа, отпечаток дерева до вызова). Второй и следующие такие отказы получают
+  `REFUSAL_REPEAT_TURN` («Вызов повторяет отказ вызова N, файлы с тех пор не менялись, ответ тот
+  же:» и текст отказа), а на `max_repeats + REPEAT_TURNS`-м срабатывает стоп-кран повторов
+  (`REFUSAL_REPEAT_REASON`). Отказ виден только после исполнения, поэтому вызов исполняется, но
+  в ответ модели идёт короткий повтор.
+- Повтор, чей прежний вывод свёрнут (`FOLDED_OUTPUT_PREFIX`) или выброшен из истории, исполняется
+  заново: `Segment.first_calls` держит id первого вызова, `_output_shown` проверяет его
+  `tool`-сообщение. Иначе модель не видела бы данных, а повтор не выполнялся бы.
+- Тексты, переписанные без указаний (было → стало): `REPEAT_TURN`/`CODE_REPEAT_TURN` («Следующий
+  вызов должен изменить файл…» → «Вызов не выполнен: он повторяет вызов N…, ответ тот же и виден
+  выше. Повтор выполняется, когда меняются файлы или вывод того вызова свёрнут.»);
+  `FINISH_REJECTED`/`STEP_REJECTED`/`CODE_*` («исправь и вызови снова» → «причины ниже…;
+  принимается, когда страж не находит причин»); `NUDGE_TEXT`/`CODE_NUDGE_TEXT`; `STOP_READING`,
+  `READ_AGAIN` (`markup.py`); `FOLDED_OUTPUT` (`context.py`); `LOCKED_PATH_TEXT` и `_violation`;
+  `ASK_OWNER_REFUSED`, `BASE_TEST_NOTE_RED`, `PROCESS_FORBIDDEN`, фрагмент `edit`;
+  `SCRIPT_STATE_RESET`, `SCRIPT_NO_OUTPUT`, `SCRIPT_ONLY_TEXT`, `SCRIPT_TOOL_NOTE` (`tools.py`);
+  `NOTES_FULL`, `NOTES_TOO_LONG`, `TODO_TOO_LONG` (`notes.py`). Тексты для владельца (вопросы
+  кранов, `OVERFLOW_REASON`), `COMMENTS_FORBIDDEN`, `UNKNOWN_TOOL_TEXT`, `HOST_CLOSED` не менялись.
+- Тесты: `tests/unit/test_devlab_draft_first.py`, `test_devlab_draft_tests.py`,
+  `test_devlab_agent.py` (`test_repeated_refusal_is_caught_like_a_repeat`,
+  `test_repeat_runs_again_when_first_output_is_folded_or_gone`), `test_devlab_agent_script.py`
+  (`test_diff_failure_is_a_refusal_without_traceback`, `test_error_in_model_code_keeps_traceback`).
+
 ## Доработки исполнителя (2026-11-27)
 
 **1. Кран токенов считает отрезок.** Зачем: `JobSpend` стартовал с `base_tokens = job.tokens` (расход прошлых запусков по хабу), и задание, остановленное владельцем по крану (4 млн) и возобновлённое `resume`, сразу упиралось в кран снова. Теперь петле уходит `JobSpend.segment_tokens` (`SpendState.tokens`: токены с момента, как исполнитель взял задание), а не `total_tokens`. `SpendState` живёт и через парковку с ответом владельца, поэтому внутри одного взятия расход копится, а потолок растёт через `extensions`, как раньше. Общий счётчик для отчётов (`live`, `PAYLOAD_TOKENS`) не менялся; кран $ (`total_cost`) не тронут.

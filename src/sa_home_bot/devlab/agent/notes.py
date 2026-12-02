@@ -13,16 +13,21 @@ NOTES_BLOCK_PATTERN = re.compile(r"\n\n=== Твои заметки[^\n]*\n.*\n==
 NOTES_UNAVAILABLE = "заметки недоступны"
 NOTE_EMPTY = "заметка пуста: ничего не записано"
 NOTES_FULL = (
-    "заметки полны ({size} из {limit} симв.), заметка не записана: сожми заметки через "
-    "notes_set(текст), оставив главное, и повтори note()"
+    "заметки полны ({size} из {limit} симв.), заметка не записана; note() записывает, пока "
+    "заметки с ней не длиннее лимита, notes_set(текст) заменяет их целиком"
 )
-NOTES_TOO_LONG = "текст заметок {size} симв., лимит {limit}: сократи и повтори notes_set()"
+NOTES_TOO_LONG = (
+    "текст заметок {size} симв., лимит {limit}: заметки не заменены; notes_set() принимает "
+    "текст не длиннее лимита"
+)
 NOTES_SUFFIX = ".md"
 TODO_LIMIT_CHARS = 2000
 TODO_HEADING = "Todo:"
 TODO_MARKER_PATTERN = re.compile(r"^=== todo ===\n", re.M)
 TODO_MARKER = "=== todo ===\n"
-TODO_TOO_LONG = "todo {size} симв., лимит {limit}: сократи список"
+TODO_TOO_LONG = (
+    "todo {size} симв., лимит {limit}: список не записан; todo принимается не длиннее лимита"
+)
 TODO_MARKS = {"pending": "[ ]", "in_progress": "[~]", "done": "[x]"}
 TODO_DONE = frozenset({"done", "completed", "complete", "finished", "x"})
 TODO_ACTIVE = frozenset({"in_progress", "doing", "active", "started", "wip"})

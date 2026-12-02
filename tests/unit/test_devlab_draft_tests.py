@@ -10,12 +10,13 @@ from tests.unit.support.draft_script import (
 )
 
 FIRST = (
-    "Сначала запиши черновик результата в plans/, tests/: что знаешь уже сейчас, "
-    "пусть неполный. Потом читай код и уточняй файл."
+    "Чтение не выполнено. В tests/ нет нового теста, а чтений до черновика 2.\n"
+    "Лимит сбрасывается, когда в tests/ появляется новая функция test_."
 )
+FIRST_ARCHITECT = "Чтение не выполнено. В plans/, tests/ нет черновика"
 DRAFTED = (
-    "2 чтений без правки результата: уточни файл в plans/, tests/ тем, что уже "
-    "прочитал, потом читай дальше."
+    "[лимит чтений превышен: 3 чтений подряд без нового теста, лимит 2; чтения выполнены. "
+    "Лимит сбрасывается, когда в tests/ появляется новая функция test_.]"
 )
 ONE_TEST = "def test_draft_one():\n    return 1\n"
 BASE_TESTS = "def test_base_one():\n    return 1\n\n\ndef test_base_two():\n    return 2\n"
@@ -87,7 +88,7 @@ async def test_growth_lifts_but_repeat_does_not(project):
     await run(box, grow)
     assert DRAFTED not in await run(box, "read('src/a.py')\nread('src/a.py')")
     await run(box, "edit('tests/test_draft.py', '    return 2', '    return 3')")
-    assert DRAFTED in await run(box, "read('src/a.py')")
+    assert "[лимит чтений превышен: 3 чтений" in await run(box, "read('src/a.py')")
 
 
 async def test_base_tests_do_not_count_but_own_do(with_base_tests):
@@ -103,6 +104,6 @@ async def test_base_tests_do_not_count_but_own_do(with_base_tests):
 async def test_architect_stub_write_lifts_restriction(project):
     box = toolbox(project, write_prefixes=("plans/", "tests/"), draft_after_reads=2)
     await run(box, "read('src/a.py')\nread('src/a.py')")
-    assert FIRST in await run(box, "read('src/a.py')")
+    assert FIRST_ARCHITECT in await run(box, "read('src/a.py')")
     await run(box, "write('plans/p.md', 'заглушка без тестов')")
-    assert FIRST not in await run(box, "read('src/a.py')")
+    assert FIRST_ARCHITECT not in await run(box, "read('src/a.py')")

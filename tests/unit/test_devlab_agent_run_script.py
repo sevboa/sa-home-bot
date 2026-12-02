@@ -156,8 +156,8 @@ async def test_green_comes_from_last_run_tests(project, runs, green):
 )
 async def test_processes_from_script_are_forbidden(project, code):
     outcome = await toolbox(project).call(TOOL_EXECUTE, {"code": code})
-    assert outcome.text.startswith(SCRIPT_FAILED_HEAD)
-    assert PROCESS_FORBIDDEN in outcome.text
+    assert outcome.text == PROCESS_FORBIDDEN
+    assert outcome.refusal == PROCESS_FORBIDDEN
 
 
 async def test_project_packages_import_from_src(project):
@@ -190,7 +190,7 @@ async def test_step_done_from_script_goes_through_the_guard(tmp_path, check, acc
     assert (steps == ["итог шага"]) is accepted
     assert ("после шага" in answer) is accepted
     assert ("StepRejected: шаг не принят" in answer) is not accepted
-    assert answer.startswith(SCRIPT_FAILED_HEAD) is not accepted
+    assert SCRIPT_FAILED_HEAD not in answer and "Traceback" not in answer
 
 
 async def test_accepted_step_done_prints_no_noise_and_counts_the_call(tmp_path):
@@ -499,7 +499,7 @@ async def test_failing_api_function_as_tool_reports_the_error(project):
     note = SCRIPT_TOOL_NOTE.format(name="read")
     outcome = await box.call("read", {"path": "src/нет"})
     assert outcome.text.startswith(note)
-    assert SCRIPT_FAILED_HEAD in outcome.text
+    assert SCRIPT_FAILED_HEAD not in outcome.text and "Traceback" not in outcome.text
     assert "не найден" in outcome.text
     await box._sandbox.session_close()
 

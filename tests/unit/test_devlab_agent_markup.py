@@ -178,7 +178,7 @@ def test_read_log_whole_file_and_repeat_hint():
     assert log.render() == "a.py целиком (вызов 1)"
     hint = log.record("a.py", "d", 5, 9, 40, 2)
     assert hint is not None
-    assert "уже читал a.py 5–9 на вызове 1" in hint and "note()" in hint
+    assert "a.py 5–9 уже прочитан на вызове 1" in hint and "не менялся" in hint
     assert log.render() == "a.py целиком (вызов 1)"
 
 
@@ -206,7 +206,7 @@ def test_stop_reading_fires_every_k_calls_and_resets_on_write():
         IDLE_CALLS_LIMIT,
         IDLE_CALLS_LIMIT * 2,
     ]
-    assert "хватит читать" in hints[IDLE_CALLS_LIMIT - 1]
+    assert "вызовов подряд без записи" in hints[IDLE_CALLS_LIMIT - 1]
     assert state.after_call(True) == ""
     assert not any(state.after_call(False) for _ in range(IDLE_CALLS_LIMIT - 1))
     assert state.after_call(False)
@@ -246,13 +246,14 @@ async def test_read_twice_in_scripts_prints_hint_and_records_journal(project):
     box = box_for(project)
     try:
         first = await run(box, "x = read('src/a.py', 1, 6)\nprint(len(x))")
-        assert "уже читал" not in first
+        assert "[повтор чтения]" not in first
         again = await run(box, "read('src/a.py', 2, 4)\nread_numbered('src/a.py', 1, 3)")
-        assert again.count("уже читал src/a.py") == 2 and "на вызове 1" in again
+        assert again.count("[повтор чтения] src/a.py") == 2 and "на вызове 1" in again
         batch = "d = read_many(['src/a.py', 'notes.md'])\nprint(len(d))"
-        assert "уже читал" not in await run(box, batch)
+        assert "[повтор чтения]" not in await run(box, batch)
         many = await run(box, batch)
-        assert many.count("уже читал") == 2 and "src/a.py 1–14 на вызове 1, 3" in many
+        assert many.count("[повтор чтения]") == 2
+        assert "src/a.py 1–14 уже прочитан на вызове 1, 3" in many
         journal = box.notes_text()
         assert "src/a.py целиком (вызов 1, 3)" in journal
         assert "notes.md целиком (вызов 3)" in journal
@@ -265,7 +266,7 @@ async def test_edit_makes_next_read_fresh(project):
     try:
         await run(box, "read('src/a.py')")
         await run(box, "edit('src/a.py', 'LIMIT = 3', 'LIMIT = 4')")
-        assert "уже читал" not in await run(box, "read('src/a.py')")
+        assert "[повтор чтения]" not in await run(box, "read('src/a.py')")
     finally:
         await box._sandbox.session_close()
 
@@ -274,14 +275,14 @@ async def test_stop_reading_hint_in_execute_output_and_reset_by_write(project):
     box = box_for(project)
     try:
         outputs = [await run(box, f"print({n})") for n in range(IDLE_CALLS_LIMIT)]
-        assert "хватит читать" not in "".join(outputs[:-1])
-        closing = f"{IDLE_CALLS_LIMIT - 1}\n[{IDLE_CALLS_LIMIT} вызовов без записи"
+        assert "вызовов подряд без записи" not in "".join(outputs[:-1])
+        closing = f"{IDLE_CALLS_LIMIT - 1}\n[{IDLE_CALLS_LIMIT} вызовов подряд без записи"
         assert outputs[-1].startswith(closing)
         await run(box, "write('src/new.py', 'x = 1')")
         outputs = [await run(box, "print(0)") for _ in range(IDLE_CALLS_LIMIT)]
-        assert "хватит читать" not in "".join(outputs[:-1])
-        assert "хватит читать" in outputs[-1]
-        assert "хватит читать" in await run(box, "print(1)") + "".join(
+        assert "вызовов подряд без записи" not in "".join(outputs[:-1])
+        assert "вызовов подряд без записи" in outputs[-1]
+        assert "вызовов подряд без записи" in await run(box, "print(1)") + "".join(
             [await run(box, "print(1)") for _ in range(IDLE_CALLS_LIMIT - 1)]
         )
     finally:
@@ -294,7 +295,7 @@ async def test_hint_is_not_added_to_finishing_call(project):
         for _ in range(IDLE_CALLS_LIMIT - 1):
             await run(box, "print(0)")
         outcome = await box.call(TOOL_EXECUTE, {"code": "finish('готово')"})
-        assert outcome.control is not None and "хватит читать" not in outcome.text
+        assert outcome.control is not None and "вызовов подряд без записи" not in outcome.text
     finally:
         await box._sandbox.session_close()
 
@@ -305,10 +306,10 @@ async def test_older_styles_have_no_markup(project, style):
     try:
         await box.open_segment(TASK)
         await run(box, "read('src/a.py')")
-        assert "уже читал" not in await run(box, "read('src/a.py')")
+        assert "[повтор чтения]" not in await run(box, "read('src/a.py')")
         assert box.notes_text() == ""
         outputs = [await run(box, "print(0)") for _ in range(IDLE_CALLS_LIMIT + 1)]
-        assert "хватит читать" not in "".join(outputs)
+        assert "вызовов подряд без записи" not in "".join(outputs)
     finally:
         await box._sandbox.session_close()
 
