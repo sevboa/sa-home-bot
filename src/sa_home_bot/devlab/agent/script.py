@@ -633,11 +633,65 @@ def grep(pattern, prefix="", context=0):
     return found
 
 
+def _draft_stats():
+    found = {}
+    for prefix in _CONFIG["write_prefixes"]:
+        top = prefix if prefix.endswith("/") else os.path.dirname(prefix)
+        if top and not os.path.isdir(top):
+            continue
+        for root, dirs, files in os.walk(top or "."):
+            dirs[:] = [d for d in dirs if d not in _IGNORED]
+            for name in files:
+                relative = os.path.relpath(os.path.join(root, name), ".").replace(os.sep, "/")
+                if not relative.startswith(prefix):
+                    continue
+                try:
+                    info = os.stat(relative)
+                except OSError:
+                    continue
+                found[relative] = (info.st_size, info.st_mtime_ns)
+    return found
+
+
+def _draft_digest(relative):
+    try:
+        with _real_open(relative, "rb") as handle:
+            data = handle.read()
+    except OSError:
+        return None, None
+    return data, hashlib.sha256(data).hexdigest()
+
+
+def _draft_snapshot():
+    return {
+        relative: (stat, _draft_digest(relative)[1]) for relative, stat in _draft_stats().items()
+    }
+
+
+def _catch_up_drafts():
+    seen = _STATE["draft_seen"]
+    now = {}
+    for relative, stat in _draft_stats().items():
+        previous = seen.get(relative)
+        if previous and previous[0] == stat:
+            now[relative] = previous
+            continue
+        data, digest = _draft_digest(relative)
+        if data is None:
+            continue
+        now[relative] = (stat, digest)
+        if previous is None and not data:
+            continue
+        _account(relative, data, previous is None or previous[1] != digest)
+    _STATE["draft_seen"] = now
+
+
 def _gated(function):
     def wrapper(*args, **kwargs):
         limit = _CONFIG.get("draft_after_reads", 0)
         if not limit or _STATE["depth"]:
             return function(*args, **kwargs)
+        _catch_up_drafts()
         if _STATE["reads"] >= limit:
             where = ", ".join(_CONFIG["write_prefixes"])
             if not _STATE["drafted"]:
@@ -665,6 +719,7 @@ def _gated(function):
 
 for _name in ("ls", "read", "read_numbered", "read_many", "glob", "grep"):
     globals()[_name] = _gated(globals()[_name])
+_STATE["draft_seen"] = _draft_snapshot() if _CONFIG.get("draft_after_reads", 0) else {}
 
 
 def _writable(path):
@@ -702,12 +757,7 @@ def _count_test_funcs(path, data=None):
         return 0
 
 
-def _store(relative, data):
-    if data and not data.endswith(b"\n") and b"\0" not in data:
-        crlf = b"\r\n" in data and b"\n" not in data.replace(b"\r\n", b"")
-        data += b"\r\n" if crlf else b"\n"
-    _backup(relative)
-    content_changed = _changed(relative, data)
+def _account(relative, data, content_changed):
     needs_tests = _CONFIG.get("draft_needs_tests", False)
     is_test_file = relative.startswith("tests/") and (
         relative.endswith(".py") and (
@@ -733,11 +783,25 @@ def _store(relative, data):
         drafted_now = True
     if drafted_now:
         _STATE["drafted"] = True
+
+
+def _store(relative, data):
+    if data and not data.endswith(b"\n") and b"\0" not in data:
+        crlf = b"\r\n" in data and b"\n" not in data.replace(b"\r\n", b"")
+        data += b"\r\n" if crlf else b"\n"
+    _backup(relative)
+    _account(relative, data, _changed(relative, data))
     parent = os.path.dirname(relative)
     if parent:
         os.makedirs(parent, exist_ok=True)
     with _real_open(relative, "wb") as handle:
         handle.write(data)
+    if _CONFIG.get("draft_after_reads", 0) and relative.startswith(
+        tuple(_CONFIG["write_prefixes"])
+    ):
+        info = os.stat(relative)
+        stat = (info.st_size, info.st_mtime_ns)
+        _STATE["draft_seen"][relative] = (stat, hashlib.sha256(data).hexdigest())
 
 
 def _check_comments(relative, before, after):

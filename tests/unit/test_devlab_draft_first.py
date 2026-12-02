@@ -106,3 +106,30 @@ async def test_reads_refused_again_until_result_changes(project):
     assert "без правки результата" in await run(box, "read('src/a.py')")
     await run(box, "write('plans/p.md', 'черновик и задача')")
     assert "без правки результата" not in await run(box, "read('src/a.py')")
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "with open('plans/p.json', 'w') as f:\n    f.write('[]')",
+        "import pathlib\npathlib.Path('plans/p.json').write_text('[]')",
+        "import json\nwith open('plans/p.json', 'w') as f:\n    json.dump([], f)",
+    ],
+)
+async def test_any_write_under_prefix_counts_as_draft(project, code):
+    box = toolbox(project, draft_after_reads=1)
+    await run(box, "read('src/a.py')")
+    assert REFUSAL in await run(box, "read('src/a.py')")
+    out = await run(box, code + "\nprint(read('src/a.py'))")
+    assert REFUSAL not in out
+    assert "value = 1" in out
+    assert "без правки результата" in await run(box, "read('src/a.py')")
+
+
+async def test_rewriting_same_text_by_open_does_not_reset(project):
+    box = toolbox(project, draft_after_reads=1)
+    rewrite = "import pathlib\npathlib.Path('plans/p.md').write_text('черновик')"
+    await run(box, rewrite)
+    assert REFUSAL not in await run(box, "read('src/a.py')")
+    assert "без правки результата" in await run(box, "read('src/a.py')")
+    assert "без правки результата" in await run(box, rewrite + "\nread('src/a.py')")
