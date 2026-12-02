@@ -7,6 +7,7 @@ from pathlib import PurePosixPath
 from typing import Protocol
 
 from sa_home_bot.devlab import protocol
+from sa_home_bot.devlab.hub.task_parts import goal_of
 
 TESTS_DIR = "tests"
 TEST_FILE_PATTERN = "test_*.py"
@@ -193,7 +194,7 @@ def neighbors_note(tasks: Sequence[PlanTask], index: int) -> str:
     for i, t in enumerate(tasks):
         if i == index:
             continue
-        lines.append(f"- задача {i} ({t.title or 'без названия'}): {t.task}")
+        lines.append(f"- задача {i} ({t.title or 'без названия'}): {goal_of(t.task)}")
     return "\n\n" + "\n".join(lines) + "\n"
 
 

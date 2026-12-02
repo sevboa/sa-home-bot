@@ -18,13 +18,15 @@ MODEL = "qwen"
 PROJECT = "demo"
 BASE = "base/start"
 S = protocol
+PARTS = {"goal": "g", "bounds": "b"}
 
 
 def plan(count=3):
     return [
         {
             "title": f"шаг {i}",
-            "task": f"# шаг {i}",
+            "goal": f"# шаг {i}",
+            "bounds": "b",
             "model": MODEL,
             "paths": [f"src/m{i}.py", f"tests/unit/test_m{i}.py"],
             "depends_on": [i - 1] if i else [],
@@ -416,11 +418,15 @@ async def test_existing_test_basename_in_base_is_refused(store):
     [
         ([], "без задач"),
         (["x"], "ожидался объект"),
-        ([{"title": "t", "task": "x", "model": "m", "paths": ["a"], "bogus": 1}], "неизвестные"),
-        ([{"title": "t", "task": "", "model": "m", "paths": ["a"]}], "нужны title"),
-        ([{"title": "t", "task": "x", "model": "m", "paths": "a"}], "список строк"),
+        ([{**PARTS, "title": "t", "model": "m", "paths": ["a"], "bogus": 1}], "неизвестные"),
+        ([{"title": "t", "task": "x", "model": "m", "paths": ["a"]}], "task больше не"),
+        ([{"title": "t", "goal": "", "bounds": "b", "model": "m", "paths": ["a"]}], "поле goal"),
+        ([{"title": "t", "goal": "g", "model": "m", "paths": ["a"]}], "поле bounds"),
+        ([{**PARTS, "title": "t", "example": 1, "model": "m", "paths": ["a"]}], "example — строка"),
+        ([{**PARTS, "title": "", "model": "m", "paths": ["a"]}], "нужны title"),
+        ([{**PARTS, "title": "t", "model": "m", "paths": "a"}], "список строк"),
         (
-            [{"title": "t", "task": "x", "model": "m", "paths": ["a"], "depends_on": ["0"]}],
+            [{**PARTS, "title": "t", "model": "m", "paths": ["a"], "depends_on": ["0"]}],
             "индексов",
         ),
     ],

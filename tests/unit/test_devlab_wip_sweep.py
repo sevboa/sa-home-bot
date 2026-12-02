@@ -17,7 +17,8 @@ async def make_job(env, name: str, ending: str | None) -> str:
         protocol.TOOL_SUBMIT,
         project=executor_tests.PROJECT,
         model="flint",
-        task="# задача",
+        goal="# задача",
+        bounds="b",
         base_branch=base,
     )
     job_id = data["job"]["id"]

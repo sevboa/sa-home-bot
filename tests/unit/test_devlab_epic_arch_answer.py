@@ -25,7 +25,8 @@ def plan(count=2):
     return [
         {
             "title": f"заголовок {i}",
-            "task": f"# тело {i}",
+            "goal": f"# тело {i}",
+            "bounds": "b",
             "model": MODEL,
             "paths": [f"src/m{i}.py", f"tests/unit/test_m{i}.py"],
             "depends_on": [i - 1] if i else [],

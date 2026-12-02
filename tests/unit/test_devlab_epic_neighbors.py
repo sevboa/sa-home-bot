@@ -40,7 +40,8 @@ def plan(count=3):
     return [
         {
             "title": f"шаг {i}",
-            "task": f"# шаг {i}",
+            "goal": f"# шаг {i}",
+            "bounds": "b",
             "model": MODEL,
             "paths": [f"src/m{i}.py", f"tests/unit/test_m{i}.py"],
             "depends_on": [i - 1] if i else [],
