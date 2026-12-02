@@ -79,7 +79,12 @@ async def test_job_lifecycle_through_hub(hub, tmp_path):
     assert pushed.returncode == 0, pushed.stderr
 
     submitted = await mcp.call(
-        protocol.TOOL_SUBMIT, project=PROJECT, model=MODEL, task="# task", base_branch=BASE
+        protocol.TOOL_SUBMIT,
+        project=PROJECT,
+        model=MODEL,
+        goal="# task",
+        bounds="b",
+        base_branch=BASE,
     )
     job_id = submitted["job"]["id"]
     assert submitted["job"]["status"] == protocol.STATUS_QUEUED

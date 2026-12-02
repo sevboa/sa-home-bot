@@ -131,7 +131,8 @@ async def submit_agent(env, base):
         protocol.TOOL_SUBMIT,
         project=PROJECT,
         model="flint",
-        task="# сделай out.txt",
+        goal="# сделай out.txt",
+        bounds="b",
         base_branch=base,
     )
     return data["job"]["id"]

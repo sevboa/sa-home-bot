@@ -37,6 +37,7 @@ env = executor_tests.env
 PROJECT = executor_tests.PROJECT
 MODEL = "flint"
 BASE = "base/feature"
+TASK_TEXT = "## Цель\n# сделай out.txt\n\n## Границы\nb\n"
 SPEC = (
     b'[test]\ncmd = "sh test.sh"\ntimeout_s = 60\n'
     b'[agent]\nrules = ["RULES.md"]\nforbidden_paths = ["test.sh"]\n'
@@ -123,7 +124,8 @@ async def submit(env, base=BASE, push=True) -> str:
         protocol.TOOL_SUBMIT,
         project=PROJECT,
         model=MODEL,
-        task="# сделай out.txt",
+        goal="# сделай out.txt",
+        bounds="b",
         base_branch=base,
     )
     return data["job"]["id"]
@@ -158,7 +160,7 @@ async def test_full_path_to_agent_branch(env):
     agent_sha = await hub_branch(env, agent_of(job_id))
     assert await tracked_files(env, agent_sha) == sorted(BASE_FILES)
     assert "правило-один" in model.seen[0][0]["content"]
-    assert model.seen[0][1]["content"] == "# сделай out.txt"
+    assert model.seen[0][1]["content"] == TASK_TEXT
     assert (await env.store.queue.get_job(job_id)).tokens == 220
     done = await env.store.queue.last_message(job_id, protocol.MSG_DONE)
     assert done.payload[protocol.PAYLOAD_SUMMARY] == "сделано"
@@ -426,7 +428,8 @@ async def submit_profile(env, profile) -> str:
         protocol.TOOL_SUBMIT,
         project=PROJECT,
         model=MODEL,
-        task="# сделай out.txt",
+        goal="# сделай out.txt",
+        bounds="b",
         base_branch=BASE,
         profile=profile,
     )
@@ -501,7 +504,7 @@ async def test_profile_role_text_joins_system_prompt(env):
     assert await env.status(job_id) == protocol.STATUS_DONE
     system, task = model.seen[0]
     assert system["content"].split("\n\n")[-1] == "роль-текст"
-    assert task["content"] == "# сделай out.txt"
+    assert task["content"] == TASK_TEXT
 
 
 async def test_plan_check_role_gets_task_template(env):
@@ -652,7 +655,8 @@ async def test_huge_rules_file_fails_before_model_with_its_name(env):
         protocol.TOOL_SUBMIT,
         project=PROJECT,
         model=MODEL,
-        task="# сделай out.txt",
+        goal="# сделай out.txt",
+        bounds="b",
         base_branch=BASE,
     )
     job_id = data["job"]["id"]

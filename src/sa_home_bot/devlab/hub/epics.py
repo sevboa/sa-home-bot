@@ -31,6 +31,7 @@ from sa_home_bot.devlab.hub.queue import (
     Job,
     _valid_base_branch,
 )
+from sa_home_bot.devlab.hub.task_parts import compose_task, part_reasons
 from sa_home_bot.utils.clock import utc_now
 
 SCHEMA = """
@@ -152,17 +153,21 @@ def parse_tasks(raw: Sequence[Any]) -> list[PlanTask]:
         if not isinstance(item, dict):
             reasons.append(f"задача {i}: ожидался объект")
             continue
-        unknown = sorted(set(item) - set(protocol.EPIC_TASK_KEYS))
+        unknown = sorted(set(item) - {*protocol.EPIC_TASK_KEYS, protocol.FIELD_TASK})
         if unknown:
             reasons.append(f"задача {i}: неизвестные поля {', '.join(unknown)}")
-        title, task, model = item.get("title", ""), item.get("task", ""), item.get("model", "")
+        parts = part_reasons(item)
+        reasons.extend(f"задача {i}: {reason}" for reason in parts)
+        title, model = item.get("title", ""), item.get("model", "")
         profile = item.get("profile", protocol.DEFAULT_PROFILE)
         paths, deps = item.get("paths", []), item.get("depends_on", [])
-        if not all(isinstance(v, str) for v in (title, task, model, profile)):
-            reasons.append(f"задача {i}: title, task, model, profile — строки")
+        if not all(isinstance(v, str) for v in (title, model, profile)):
+            reasons.append(f"задача {i}: title, model, profile — строки")
             continue
-        if not task.strip() or not model.strip() or not title.strip():
-            reasons.append(f"задача {i}: нужны title, task и model")
+        if not model.strip() or not title.strip():
+            reasons.append(f"задача {i}: нужны title и model")
+        if parts:
+            continue
         if not PROJECT_NAME_RE.match(profile.strip()):
             reasons.append(f"задача {i}: профиль {profile!r} недопустим")
         if not _str_list(paths):
@@ -176,7 +181,7 @@ def parse_tasks(raw: Sequence[Any]) -> list[PlanTask]:
         tasks.append(
             PlanTask(
                 title.strip(),
-                task,
+                compose_task(item),
                 model.strip(),
                 profile.strip(),
                 tuple(p.strip() for p in paths),

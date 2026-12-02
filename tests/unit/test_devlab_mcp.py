@@ -11,13 +11,16 @@ from mcp.client.streamable_http import streamable_http_client
 
 from sa_home_bot.devlab import protocol
 from sa_home_bot.devlab.hub import http, mcp_http
+from sa_home_bot.devlab.hub.mcp_tools import TOOLS_BY_NAME
 from sa_home_bot.devlab.hub.store import HubStore
+from sa_home_bot.devlab.hub.task_parts import compose_task
 from sa_home_bot.utils.process import run
 from tests.unit.support.fakes import FakeNodes
 
 PROJECT = "proj"
 MODEL = "qwen"
 BASE = "base/start"
+PARTS = {protocol.TASK_GOAL: "g", protocol.TASK_BOUNDS: "b"}
 TOOL_NAMES = {
     protocol.TOOL_MODELS,
     protocol.TOOL_PROJECT_ADD,
@@ -103,7 +106,7 @@ async def submit(client, headers, **overrides):
     arguments = {
         "project": PROJECT,
         "model": MODEL,
-        "task": "# t",
+        **PARTS,
         "base_branch": BASE,
         **overrides,
     }
@@ -134,7 +137,7 @@ async def test_real_mcp_client_lists_tools_and_reads_resources(client, alice):
 
 @pytest.mark.parametrize(
     "uri, marker",
-    [(protocol.RESOURCE_TASK_TEMPLATE, "**Проверка:**"), (protocol.RESOURCE_USAGE, "agent/<id>")],
+    [(protocol.RESOURCE_TASK_TEMPLATE, "## Границы"), (protocol.RESOURCE_USAGE, "agent/<id>")],
 )
 async def test_resources_read(client, alice, uri, marker):
     result = await rpc(client, alice, "resources/read", {"uri": uri})
@@ -169,7 +172,7 @@ async def test_job_lifecycle(client, store, alice):
     assert [j["id"] for j in jobs] == [job_id]
     assert "task" not in jobs[0]
     _, detail = await call(client, alice, protocol.TOOL_STATUS, id=job_id)
-    assert detail["task"] == "# t"
+    assert detail["task"] == "## Цель\ng\n\n## Границы\nb\n"
 
     claimed = await store.queue.claim("pc", [MODEL])
     assert claimed and claimed.id == job_id
@@ -217,12 +220,61 @@ async def test_submit_without_base_branch_pushed(client, store, alice):
     assert await store.queue.list_jobs() == []
 
 
+def goal_for_length(size):
+    return "x" * (size - len(compose_task({**PARTS, protocol.TASK_GOAL: "x"})) + 1)
+
+
+async def test_task_is_composed_from_parts_in_order(client, store, alice):
+    await register(client, store, alice)
+    parts = {
+        protocol.TASK_BOUNDS: "Менять можно только a.py.",
+        protocol.TASK_SOURCES: "docs/a.md",
+        protocol.TASK_EXAMPLE: "b.py",
+        protocol.TASK_GOAL: "Сейчас нет.\nНужно, чтобы было.",
+    }
+    _, submitted = await submit(client, alice, **parts)
+    _, detail = await call(client, alice, protocol.TOOL_STATUS, id=submitted["job"]["id"])
+    assert detail["task"] == (
+        "## Цель\nСейчас нет.\nНужно, чтобы было.\n\n## Образец\nb.py\n\n"
+        "## Источники\ndocs/a.md\n\n## Границы\nМенять можно только a.py.\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "overrides, fragment",
+    [
+        ({"task": "# t"}, "goal и bounds"),
+        ({protocol.TASK_GOAL: "  "}, "нужно поле goal"),
+        ({protocol.TASK_BOUNDS: ""}, "нужно поле bounds"),
+    ],
+)
+async def test_submit_without_parts_is_refused(client, store, alice, overrides, fragment):
+    await register(client, store, alice)
+    is_error, text = await submit(client, alice, **overrides)
+    assert is_error and fragment in text
+    assert await store.queue.list_jobs() == []
+
+
+def test_submit_schema_describes_each_part():
+    schema = TOOLS_BY_NAME[protocol.TOOL_SUBMIT].schema()
+    assert "task" not in schema["properties"]
+    assert set(protocol.TASK_PARTS) <= set(schema["properties"])
+    assert {protocol.TASK_GOAL, protocol.TASK_BOUNDS} <= set(schema["required"])
+    assert not {protocol.TASK_EXAMPLE, protocol.TASK_SOURCES} & set(schema["required"])
+    headings = ("## Цель", "## Образец", "## Источники", "## Границы")
+    for name, heading in zip(protocol.TASK_PARTS, headings, strict=True):
+        assert heading in schema["properties"][name]["description"]
+    epic_item = TOOLS_BY_NAME[protocol.TOOL_EPIC_SUBMIT].schema()["properties"]["tasks"]["items"]
+    assert set(protocol.TASK_PARTS) <= set(epic_item["properties"])
+
+
 async def test_task_at_limit_is_queued(client, store, alice):
     await register(client, store, alice)
     gateway = await store.issue_token("gw", protocol.ROLE_GATEWAY)
     principal = await store.authenticate(gateway)
     await store.heartbeat(principal, {protocol.FIELD_MODELS: [{protocol.MODEL_NAME: MODEL}]})
-    is_error, submitted = await submit(client, alice, task="x" * protocol.TASK_LONG_CHARS)
+    goal = goal_for_length(protocol.TASK_LONG_CHARS)
+    is_error, submitted = await submit(client, alice, goal=goal)
     assert not is_error
     assert submitted["job"]["id"]
     assert submitted["warnings"] == []
@@ -231,7 +283,7 @@ async def test_task_at_limit_is_queued(client, store, alice):
 async def test_long_task_is_rejected(client, store, alice):
     await register(client, store, alice)
     size = protocol.TASK_LONG_CHARS + 1
-    is_error, text = await submit(client, alice, task="x" * size)
+    is_error, text = await submit(client, alice, goal=goal_for_length(size))
     assert is_error
     assert str(size) in text and "не поставлена" in text
     assert await store.queue.list_jobs() == []
@@ -239,8 +291,8 @@ async def test_long_task_is_rejected(client, store, alice):
 
 async def test_long_bench_task_is_queued(client, store, alice):
     await register(client, store, alice)
-    task = "x" * (protocol.TASK_LONG_CHARS + 1)
-    is_error, submitted = await submit(client, alice, task=task, purpose=protocol.PURPOSE_BENCH)
+    goal = goal_for_length(protocol.TASK_LONG_CHARS + 1)
+    is_error, submitted = await submit(client, alice, goal=goal, purpose=protocol.PURPOSE_BENCH)
     assert not is_error
     assert submitted["job"]["id"]
 
@@ -268,7 +320,7 @@ async def test_submit_with_depends_on(client, store, alice):
 async def test_submit_without_base_branch_needs_single_dependency(client, store, alice, deps):
     await register(client, store, alice)
     first = [(await submit(client, alice))[1]["job"]["id"] for _ in range(deps)]
-    arguments = {"project": PROJECT, "model": MODEL, "task": "# t", "depends_on": first}
+    arguments = {"project": PROJECT, "model": MODEL, **PARTS, "depends_on": first}
     is_error, reply = await call(client, alice, protocol.TOOL_SUBMIT, **arguments)
     assert is_error is (deps != 1)
     if deps == 1:
@@ -341,11 +393,11 @@ async def test_other_client_sees_nothing(client, store, alice, bob):
     [
         (
             protocol.TOOL_SUBMIT,
-            {"project": "none", "model": MODEL, "task": "t", "base_branch": BASE},
+            {"project": "none", "model": MODEL, **PARTS, "base_branch": BASE},
         ),
         (
             protocol.TOOL_SUBMIT,
-            {"project": PROJECT, "model": MODEL, "task": "t", "base_branch": "x"},
+            {"project": PROJECT, "model": MODEL, **PARTS, "base_branch": "x"},
         ),
         (protocol.TOOL_SUBMIT, {"project": PROJECT, "model": MODEL}),
         (protocol.TOOL_PROJECT_ADD, {"name": "Плохо Имя"}),
@@ -739,7 +791,7 @@ async def test_devlab_reviews_filter_by_model_and_since(client, store, alice):
 
 async def test_epic_tools_submit_refuse_and_read(client, store, alice, bob):
     await register(client, store, alice)
-    task = {"title": "t", "task": "# t", "model": MODEL, "paths": ["src/a.py"]}
+    task = {"title": "t", **PARTS, "model": MODEL, "paths": ["src/a.py"]}
     refused, text = await call(
         client, alice, protocol.TOOL_EPIC_SUBMIT, project=PROJECT, base_branch=BASE,
         tasks=[{**task, "paths": []}],

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +10,14 @@ from sa_home_bot.devlab.hub import joblogs, repos
 from sa_home_bot.devlab.hub.errors import HubError
 from sa_home_bot.devlab.hub.queue import wire_job
 from sa_home_bot.devlab.hub.store import HubStore
+from sa_home_bot.devlab.hub.task_parts import (
+    DESCRIPTIONS,
+    FORBIDDEN_NOTE,
+    LEGACY_TASK_HINT,
+    LONG_TASK_HINT,
+    compose_task,
+    part_reasons,
+)
 
 RESOURCES_DIR = Path(__file__).parent / "resources"
 MARKDOWN_MIME = "text/markdown"
@@ -41,6 +49,7 @@ class Tool:
     description: str
     params: tuple[Param, ...]
     handler: Handler
+    retired: dict[str, str] = field(default_factory=dict)
 
     def schema(self) -> dict[str, Any]:
         properties: dict[str, Any] = {}
@@ -58,6 +67,8 @@ class Tool:
     def check(self, arguments: dict[str, Any]) -> dict[str, Any]:
         known = {param.name: param for param in self.params}
         for name in arguments:
+            if name in self.retired:
+                raise HubError(f"{self.name}: {self.retired[name]}")
             if name not in known:
                 raise HubError(f"{self.name}: неизвестный параметр {name!r}")
         for param in self.params:
@@ -114,8 +125,7 @@ def check_task_length(task: str) -> None:
     if len(task) > protocol.TASK_LONG_CHARS:
         raise HubError(
             f"Задача длинная ({len(task)} знаков > {protocol.TASK_LONG_CHARS}), не поставлена:"
-            " сократи — поведение, образец, проверка, пути;"
-            " правила проекта и шаги не повторяй."
+            f" {LONG_TASK_HINT}."
         )
 
 
@@ -137,7 +147,10 @@ async def submit(
     ctx: Context,
     project: str,
     model: str,
-    task: str,
+    goal: str,
+    bounds: str,
+    example: str = "",
+    sources: str = "",
     base_branch: str = "",
     priority: int = 0,
     profile: str = protocol.DEFAULT_PROFILE,
@@ -145,6 +158,16 @@ async def submit(
     depends_on: list[str] | None = None,
     fallback: str = "",
 ) -> Any:
+    parts = {
+        protocol.TASK_GOAL: goal,
+        protocol.TASK_EXAMPLE: example,
+        protocol.TASK_SOURCES: sources,
+        protocol.TASK_BOUNDS: bounds,
+    }
+    reasons = part_reasons(parts)
+    if reasons:
+        raise HubError(f"{protocol.TOOL_SUBMIT}: " + "; ".join(reasons))
+    task = compose_task(parts)
     if purpose != protocol.PURPOSE_BENCH:
         check_task_length(task)
     if not base_branch and len(depends_on or []) != 1:
@@ -360,6 +383,25 @@ async def reviews(ctx: Context, model: str = "", since: str = "") -> Any:
 
 
 ID = Param("id", "string", "Номер задания из devlab_submit.", required=True)
+TASK_PART_PARAMS = tuple(
+    Param(name, "string", DESCRIPTIONS[name], required=name in protocol.TASK_REQUIRED_PARTS)
+    for name in protocol.TASK_PARTS
+)
+EPIC_TASK_ITEM: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "title": {"type": "string", "description": "Заголовок задачи, пойдёт в коммит."},
+        **{
+            name: {"type": "string", "description": DESCRIPTIONS[name]}
+            for name in protocol.TASK_PARTS
+        },
+        "model": {"type": "string", "description": "Имя модели из devlab_models."},
+        "profile": {"type": "string", "description": "Профиль роли агента."},
+        "paths": {"type": "array", "items": {"type": "string"}},
+        "depends_on": {"type": "array", "items": {"type": "integer"}},
+    },
+    "required": ["title", *protocol.TASK_REQUIRED_PARTS, "model", "paths"],
+}
 
 TOOLS: tuple[Tool, ...] = (
     Tool(
@@ -389,16 +431,14 @@ TOOLS: tuple[Tool, ...] = (
         "Поставить задание агенту в очередь. Базу нужно заранее запушить в ветку base/<имя>."
         " Если модели нет в каталоге, задание всё равно встанет в очередь и будет ждать её;"
         " ответ предупредит об этом в warnings."
-        f" Задача длиннее {protocol.TASK_LONG_CHARS} знаков отклоняется.",
+        " Задача ставится четырьмя полями, хаб собирает из них task.md с разделами «## Цель»,"
+        " «## Образец», «## Источники», «## Границы» (ресурс devlab://task-template)."
+        f" {FORBIDDEN_NOTE}"
+        f" Собранный текст длиннее {protocol.TASK_LONG_CHARS} знаков отклоняется.",
         (
             Param("project", "string", "Имя зарегистрированного проекта.", required=True),
             Param("model", "string", "Имя модели из devlab_models.", required=True),
-            Param(
-                "task",
-                "string",
-                "Текст task.md целиком (шаблон: ресурс devlab://task-template).",
-                True,
-            ),
+            *TASK_PART_PARAMS,
             Param(
                 "base_branch",
                 "string",
@@ -429,6 +469,7 @@ TOOLS: tuple[Tool, ...] = (
             ),
         ),
         submit,
+        retired={protocol.FIELD_TASK: LEGACY_TASK_HINT},
     ),
     Tool(
         protocol.TOOL_EPIC_SUBMIT,
@@ -448,10 +489,12 @@ TOOLS: tuple[Tool, ...] = (
             Param(
                 "tasks",
                 "array",
-                "Задачи по порядку: объекты {title, task, model, profile, paths, depends_on};"
-                " paths — непустой список путей, depends_on — индексы прежних задач с нуля.",
+                "Задачи по порядку: объекты {title, goal, example, sources, bounds, model,"
+                " profile, paths, depends_on}; goal, example, sources, bounds — как в"
+                " devlab_submit, хаб собирает из них task.md; paths — непустой список путей,"
+                " depends_on — индексы прежних задач с нуля.",
                 required=True,
-                items={"type": "object"},
+                items=EPIC_TASK_ITEM,
             ),
             Param(
                 "replaces",
@@ -670,7 +713,7 @@ RESOURCES: tuple[ResourceSpec, ...] = (
     ResourceSpec(
         protocol.RESOURCE_TASK_TEMPLATE,
         "Шаблон task.md",
-        "Структура задания для агента: цель, шаги, критерии, тесты, ограничения, бюджет.",
+        "Разделы task.md, которые хаб собирает из полей задачи: цель, образец, источники, границы.",
         "task-template.md",
     ),
     ResourceSpec(
