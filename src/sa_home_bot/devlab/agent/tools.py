@@ -56,7 +56,10 @@ from sa_home_bot.devlab.agent.script import (
 from sa_home_bot.devlab.agent.spec import AgentSpec
 from sa_home_bot.utils.code_comments import comment_findings
 
-LOCKED_PATH_TEXT = "путь {path}: файл тестера, не меняй; не согласен — ask_owner"
+LOCKED_PATH_TEXT = (
+    "путь {path}: файл тестера, запись отклонена; правка доступна только через ответ "
+    "владельца (ask_owner)"
+)
 TOOL_LIST_FILES = "list_files"
 TOOL_READ_FILE = "read_file"
 TOOL_GREP = "grep"
@@ -72,8 +75,8 @@ TOOL_EXECUTE = "execute"
 READ_ONLY_TOOLS = frozenset({TOOL_LIST_FILES, TOOL_READ_FILE, TOOL_GREP, TOOL_SEARCH})
 MUTATING_TOOLS = frozenset({TOOL_EDIT_FILE, TOOL_WRITE_FILE, TOOL_RUN_COMMAND})
 SCRIPT_ONLY_TEXT = (
-    f"в режиме скрипта этого инструмента нет: пиши код в {TOOL_EXECUTE}, "
-    f"а нужные функции ищи через {TOOL_SEARCH}"
+    f"в режиме скрипта этого инструмента нет: код выполняет {TOOL_EXECUTE}, "
+    f"функции API перечисляет {TOOL_SEARCH}"
 )
 SEARCH_EMPTY = 'функций с таким словом нет; search("") покажет все'
 UNKNOWN_TOOL_TEXT = "неизвестный инструмент {name!r}; инструменты: {names}"
@@ -93,18 +96,20 @@ GREP_MAX_FILE_BYTES = 200_000
 GREP_LINE_CHARS = 200
 NEWLINE_ADDED = "; в конец файла дописан перевод строки"
 SCRIPT_NO_OUTPUT = (
-    "(скрипт ничего не напечатал и последней строкой не было выражения: значения выражений "
-    "не в последней строке не выводятся — оберни в print())"
+    "(скрипт ничего не напечатал и последней строкой не было выражения: выводятся print() "
+    "и значение выражения в последней строке)"
 )
 SCRIPT_STATE_RESET = (
     "[состояние сброшено: процесс скрипта перезапущен, переменные и импорты прошлых вызовов "
-    "потеряны; прочитанное прочитай заново]"
+    "потеряны]"
 )
 SCRIPT_BUDGET_MARGIN_S = 20.0
 DIFF_EMPTY = "изменений относительно базы нет"
 STEP_GATE_MISSING = "закрыть шаг из скрипта сейчас нельзя"
 CALL_UNKNOWN = "неизвестный вызов хоста {name!r}"
-SCRIPT_TOOL_NOTE = "[note] {name} выполнен через execute; вызывай функции внутри execute"
+SCRIPT_TOOL_NOTE = (
+    "[note] {name} выполнен через execute: в режиме скрипта функции вызываются внутри execute"
+)
 COMMENTS_RULE_MARKER = "tests/unit/test_no_comments_in_code.py"
 COMMENTS_ROOTS = ("src/", "tests/")
 COMMENTS_FORBIDDEN = "комментарии запрещены: {path}:{line} {text}"
@@ -166,6 +171,7 @@ class ToolOutcome:
     mutating: bool = False
     green: bool | None = None
     control: ControlRequest | None = None
+    refusal: str | None = None
 
 
 def _schema(name: str, description: str, **properties: dict[str, str]) -> dict[str, Any]:
@@ -814,4 +820,6 @@ class ToolBox:
             if run.control
             else None
         )
-        return ToolOutcome(output, mutating=mutating, green=run.green, control=control)
+        return ToolOutcome(
+            output, mutating=mutating, green=run.green, control=control, refusal=run.refusal
+        )

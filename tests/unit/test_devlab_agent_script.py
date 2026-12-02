@@ -369,9 +369,8 @@ async def test_step_done_accepted_returns_and_script_continues(project):
 async def test_step_done_rejected_raises_step_rejected_and_stops(project):
     _, on_call = recording({"ok": False, "reason": "шаг не принят: красный тест"})
     run = await run_script(project, "print('до')\nstep_done('шаг')\nprint('после')", on_call)
-    assert run.failed
-    assert "до" in run.output and "после" not in run.output
-    assert "StepRejected: шаг не принят: красный тест" in run.output
+    assert not run.failed
+    assert run.output == "до\nStepRejected: шаг не принят: красный тест"
     assert run.control is None
 
 
@@ -384,8 +383,7 @@ async def test_step_rejected_can_be_caught_by_script(project):
 
 async def test_host_call_without_handler_is_refused(project):
     run = await run_script(project, "step_done('шаг')")
-    assert run.failed
-    assert "StepRejected" in run.output
+    assert run.output.startswith("StepRejected: ")
 
 
 async def test_diff_asks_host_and_returns_text(project):
@@ -395,11 +393,18 @@ async def test_diff_asks_host_and_returns_text(project):
     assert seen == [{"call": "diff", "args": {}}]
 
 
-async def test_diff_failure_is_edit_error(project):
+async def test_diff_failure_is_a_refusal_without_traceback(project):
     _, on_call = recording({"ok": False, "reason": "нет базы"})
-    run = await run_script(project, "diff()", on_call)
-    assert run.failed
-    assert "EditError: нет базы" in run.output
+    run = await run_script(project, "print('до')\ndiff()", on_call)
+    assert not run.failed
+    assert run.output == "до\nнет базы"
+    assert run.refusal == "нет базы"
+
+
+async def test_error_in_model_code_keeps_traceback(project):
+    run = await run_script(project, "1 / 0")
+    assert run.failed and run.refusal is None
+    assert "Traceback" in run.output and "ZeroDivisionError" in run.output
 
 
 async def test_run_tests_appends_comment_notes_and_turns_red(project):
@@ -458,15 +463,14 @@ def comment_checker(request):
 async def test_edit_with_new_comment_is_rejected(project):
     _, on_call = recording(comment_checker)
     run = await run_script(project, "edit('src/a.py', 'alpha = 1', 'alpha = 2')", on_call)
-    assert run.failed
-    assert "EditError: комментарии запрещены: src/a.py:1" in run.output
+    assert run.output.startswith("комментарии запрещены: src/a.py:1")
     assert (project / "src" / "a.py").read_text().startswith("alpha = 1")
 
 
 async def test_write_with_new_comment_is_rejected(project):
     _, on_call = recording(comment_checker)
     run = await run_script(project, "write('src/new.py', 'x = 1')", on_call)
-    assert run.failed
+    assert run.refusal is not None
     assert not (project / "src" / "new.py").exists()
 
 
@@ -489,5 +493,5 @@ async def test_run_tests_notes_base_test_failure(project):
     (project / "test_bad.py").write_text("def test_bad():\n    assert False\n")
     seen, on_call = recording(lambda r: {"ok": True, "value": r["call"] == "base_tests" or []})
     run = await run_script(project, "print(run_tests(['test_bad.py']))", on_call)
-    assert run.output.count("упал тест, существовавший до твоих правок") == 1
+    assert run.output.count("упал тест, существовавший до правок задания") == 1
     assert {"call": "base_tests", "args": {"failed": [["test_bad.py", "test_bad"]]}} in seen

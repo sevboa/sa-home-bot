@@ -17,13 +17,16 @@ SCRIPT_OUTPUT_CHARS = 8_000
 SCRIPT_CLIPPED_HINT = (
     "; печатай только нужное: grep() и ls() возвращают список строк, срез [:n] режет строки"
 )
-ASK_OWNER_REFUSED = "тестер вопросов не задаёт: реши сам и назови решение в finish()"
+ASK_OWNER_REFUSED = "ask_owner недоступен профилю тестера: вопрос не отправлен"
 BASE_TEST_NOTE_RED = (
-    "упал тест, существовавший до твоих правок: проверь свои правки в tests/ "
-    "(фикстуры, фейки), src/ не трогай"
+    "упал тест, существовавший до правок задания; у профиля тестера запись открыта "
+    "только в tests/"
 )
 HOST_CLOSED = "хост закрыл канал: вызов из скрипта не выполнен"
-PROCESS_FORBIDDEN = "процессы запускай через run()/run_tests(): subprocess и os.system запрещены"
+PROCESS_FORBIDDEN = (
+    "процесс не запущен: subprocess и os.system в скрипте закрыты, "
+    "процессы запускаются через run()/run_tests()"
+)
 SCRIPT_API: tuple[tuple[str, str, str], ...] = (
     (
         "ls",
@@ -255,6 +258,7 @@ _STATE = {
     "green": None,
     "reads": 0,
     "drafted": False,
+    "over_limit": False,
     "depth": 0,
     "max_test_funcs": 0,
     "owned_test_files": set(),
@@ -262,7 +266,7 @@ _STATE = {
 
 
 def _forbidden(*args, **kwargs):
-    raise PermissionError(_CONFIG["forbidden"])
+    raise EditError(_CONFIG["forbidden"])
 
 
 subprocess.Popen.__init__ = _forbidden
@@ -387,9 +391,12 @@ def _matches(relative, patterns):
 
 def _violation(relative):
     if relative.startswith("../") or os.path.isabs(relative):
-        return f"путь {relative} недопустим: нужен относительный путь внутри проекта"
+        return f"путь {relative} вне проекта: запись открыта только для путей внутри проекта"
     if _matches(relative, _CONFIG.get("locked", [])):
-        return f"путь {relative}: файл тестера, не меняй; не согласен — ask_owner"
+        return (
+            f"путь {relative}: файл тестера, запись отклонена; правка доступна только через "
+            "ответ владельца (ask_owner)"
+        )
     if _matches(relative, _CONFIG["closed"]):
         return f"путь {relative} закрыт для правок правилами проекта"
     prefixes = _CONFIG["write_prefixes"]
@@ -441,7 +448,7 @@ def _stats():
 
 _BASE = _stats()
 _BASE_TEST_NOTE = _CONFIG.get("base_test_note") or (
-    "упал тест, существовавший до твоих правок: сначала проверь код, а не тест"
+    "упал тест, существовавший до правок задания"
 )
 
 
@@ -686,6 +693,40 @@ def _catch_up_drafts():
     _STATE["draft_seen"] = now
 
 
+def _draft_where():
+    return ", ".join(_CONFIG["write_prefixes"])
+
+
+def _draft_refusal(limit):
+    where = _draft_where()
+    if _CONFIG.get("draft_needs_tests", False):
+        return (
+            f"Чтение не выполнено. В tests/ нет нового теста, а чтений до черновика {limit}.\n"
+            "Лимит сбрасывается, когда в tests/ появляется новая функция test_."
+        )
+    return (
+        f"Чтение не выполнено. В {where} нет черновика, а чтений до черновика {limit}.\n"
+        f"Лимит сбрасывается при записи файла в {where}."
+    )
+
+
+def _over_limit_note():
+    if not _STATE["over_limit"]:
+        return None
+    _STATE["over_limit"] = False
+    limit = _CONFIG.get("draft_after_reads", 0)
+    if _CONFIG.get("draft_needs_tests", False):
+        reset = ", когда в tests/ появляется новая функция test_"
+        what = "без нового теста"
+    else:
+        reset = f" при записи файла в {_draft_where()}"
+        what = f"без правки {_draft_where()}"
+    return (
+        f"[лимит чтений превышен: {_STATE['reads']} чтений подряд {what}, лимит {limit}; "
+        f"чтения выполнены. Лимит сбрасывается{reset}.]"
+    )
+
+
 def _gated(function):
     def wrapper(*args, **kwargs):
         limit = _CONFIG.get("draft_after_reads", 0)
@@ -693,18 +734,9 @@ def _gated(function):
             return function(*args, **kwargs)
         _catch_up_drafts()
         if _STATE["reads"] >= limit:
-            where = ", ".join(_CONFIG["write_prefixes"])
             if not _STATE["drafted"]:
-                raise EditError(
-                    "Сначала запиши черновик результата в "
-                    + where
-                    + ": что знаешь уже сейчас, пусть неполный. "
-                    "Потом читай код и уточняй файл."
-                )
-            raise EditError(
-                f"{limit} чтений без правки результата: уточни файл в {where} тем, что уже "
-                "прочитал, потом читай дальше."
-            )
+                raise EditError(_draft_refusal(limit))
+            _STATE["over_limit"] = True
         _STATE["reads"] += 1
         _STATE["depth"] += 1
         try:
@@ -829,8 +861,8 @@ def edit(path, old, new):
                 position = text.find(old, position + 1)
             where = f" (строки {', '.join(lines)})"
         raise EditError(
-            f"фрагмент old найден {found} раз в {relative}{where}: нужно ровно один, "
-            "добавь контекста"
+            f"фрагмент old найден {found} раз в {relative}{where}: правка не применена; "
+            "edit() применяется, когда old встречается в файле ровно один раз"
         )
     updated = text.replace(old, new, 1)
     _check_comments(relative, text, updated)
@@ -1085,6 +1117,7 @@ def _run_one(code):
     _drop_project_modules()
     buffer = io.StringIO()
     failed = False
+    refusal = None
     control = None
     sys.stdout = buffer
     try:
@@ -1102,11 +1135,19 @@ def _run_one(code):
             control = {"tool": signal_exit.tool, "args": signal_exit.payload}
         except SystemExit as exit_request:
             failed = exit_request.code not in (None, 0)
+        except EditError as error:
+            refusal = str(error)
+            print(refusal)
+        except StepRejected as error:
+            print(f"StepRejected: {error}")
         except BaseException as error:
             failed = True
             traceback.print_exception(
                 type(error), error, error.__traceback__.tb_next, file=sys.stdout
             )
+        over = _over_limit_note()
+        if over:
+            print(over)
         for note in _restore_api():
             print(note)
         try:
@@ -1119,6 +1160,7 @@ def _run_one(code):
     return {
         "output": buffer.getvalue(),
         "failed": failed,
+        "refusal": refusal,
         "control": control,
         "green": _STATE["green"],
     }
@@ -1151,6 +1193,7 @@ class ScriptRun:
     failed: bool
     control: ScriptControl | None = None
     green: bool | None = None
+    refusal: str | None = None
 
 
 def api_stubs(query: str = "", api: tuple[tuple[str, str, str], ...] = SCRIPT_API) -> str:
@@ -1213,9 +1256,11 @@ def parse_reply(data: bytes) -> ScriptRun:
     if not isinstance(payload, dict) or not isinstance(payload.get("output"), str):
         return ScriptRun(text.rstrip(), True)
     green = payload.get("green")
+    refusal = payload.get("refusal")
     return ScriptRun(
         payload["output"].rstrip(),
         bool(payload.get("failed", True)),
         _control(payload.get("control")),
         green if isinstance(green, bool) else None,
+        refusal if isinstance(refusal, str) and refusal else None,
     )

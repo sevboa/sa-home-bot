@@ -20,12 +20,15 @@ from sa_home_bot.devlab.agent.loop import (
     CODE_REPEAT_TURN,
     FINISH_REJECTED,
     NUDGE_TEXT,
+    REFUSAL_REPEAT_TURN,
     REPEAT_SKIPPED,
     REPEAT_TURN,
     AgentLimits,
     AgentLoop,
     AgentStatus,
     Crane,
+    Segment,
+    _output_shown,
 )
 from sa_home_bot.devlab.agent.model import (
     MODEL_TIMEOUT_S,
@@ -266,7 +269,7 @@ async def test_nudge_and_finish_rejection_follow_code_mode(tmp_path, code_mode, 
     result = await loop.run("s", "t")
     assert model.seen[1][-1] == {"role": "user", "content": nudge}
     assert result.dialog.messages[-1]["content"].startswith(rejected)
-    assert ("в execute" in nudge) is code_mode
+    assert ("execute" in nudge) is code_mode
 
 
 async def test_model_error_ends_with_reason(tmp_path):
@@ -989,11 +992,12 @@ async def test_run_tests_paths_reject_flags(tmp_path):
         await box.call(TOOL_RUN_TESTS, {"paths": "tests/a.py --co"})
 
 
-def test_guard_rejection_texts_ask_to_fix_and_retry():
+def test_guard_rejection_texts_state_rule_without_orders():
     from sa_home_bot.devlab.agent.loop import STEP_REJECTED
 
-    assert "исправь и вызови" in FINISH_REJECTED
-    assert "исправь и вызови" in STEP_REJECTED
+    for text in (FINISH_REJECTED, STEP_REJECTED):
+        assert "исправь" not in text
+        assert "принимается, когда страж не находит причин" in text
 
 
 class GateSandbox(LocalSandbox):
@@ -1200,6 +1204,41 @@ async def test_repeat_chains_hit_crane_at_their_threshold(tmp_path, codes, steps
     assert CODE_REPEAT_TURN.format(number=1) in user_texts(result.dialog.messages)
 
 
+async def test_repeated_refusal_is_caught_like_a_repeat(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        tools_module,
+        "worker_argv",
+        lambda config: worker_argv(config, python=sys.executable),
+    )
+    names = ("alpha", "beta", "gamma", "delta", "omega", "kappa")
+    codes = [f"{name} = 1\nread('src/нет.py')" for name in names]
+    model = ScriptedChatModel(
+        *(tool_reply(TOOL_EXECUTE, str(i), code=code) for i, code in enumerate(codes))
+    )
+    loop, _ = make_loop(tmp_path, model, spec=execute_spec())
+    result = await loop.run("правила", "задача")
+    assert result.crane is Crane.REPEAT
+    assert result.steps == 5
+    tool_results = [m["content"] for m in result.dialog.messages if m["role"] == "tool"]
+    assert tool_results[0].startswith("файл src/нет.py не найден")
+    assert "Traceback" not in tool_results[0]
+    repeat = REFUSAL_REPEAT_TURN.format(number=1, refusal="файл src/нет.py не найден")
+    assert tool_results[1:4] == [repeat] * 3
+    assert tool_results[4] == REPEAT_SKIPPED
+
+
+@pytest.mark.parametrize(
+    ("content", "shown"),
+    [("вывод", True), (FOLDED_OUTPUT.format(size=5), False), (None, False)],
+)
+def test_repeat_runs_again_when_first_output_is_folded_or_gone(content, shown):
+    entry = ("execute {}", "дерево")
+    messages = [{"role": "tool", "tool_call_id": "a", "content": content}] if content else []
+    seg = Segment(messages, 0.0, first_calls={entry: "a"})
+    assert _output_shown(seg, entry) is shown
+    assert _output_shown(seg, ("другой", "дерево")) is True
+
+
 @pytest.mark.parametrize(
     "codes",
     [
@@ -1216,7 +1255,8 @@ async def test_different_code_is_not_a_repeat(tmp_path, codes):
         *(tool_reply(TOOL_EXECUTE, str(i), code=code) for i, code in enumerate(codes)),
         ModelError("конец"),
     )
-    loop, _ = make_loop(tmp_path, model, spec=execute_spec())
+    files = {**DEFAULT_FILES, "src/a.py": "x = 1\n" * 800}
+    loop, _ = make_loop(tmp_path, model, spec=execute_spec(), files=files)
     result = await loop.run("правила", "задача")
     assert result.status is AgentStatus.MODEL_FAILED
     assert result.crane is None

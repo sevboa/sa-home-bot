@@ -10,6 +10,7 @@ from enum import StrEnum
 from typing import Any
 
 from sa_home_bot.devlab.agent.context import (
+    FOLDED_OUTPUT_PREFIX,
     estimate_tokens,
     fold_old_results,
     pinned_report,
@@ -32,11 +33,9 @@ from sa_home_bot.devlab.agent.script import SCRIPT_FAILED_HEAD
 from sa_home_bot.devlab.agent.tools import (
     READ_ONLY_TOOLS,
     TOOL_ASK_OWNER,
-    TOOL_EDIT_FILE,
     TOOL_EXECUTE,
     TOOL_FINISH,
     TOOL_STEP_DONE,
-    TOOL_WRITE_FILE,
     UNKNOWN_TOOL_EXAMPLE,
     ControlRequest,
     ToolBox,
@@ -47,21 +46,23 @@ from sa_home_bot.devlab.agent.trace import TraceSink
 log = logging.getLogger(__name__)
 
 NUDGE_TEXT = (
-    "Ответ без вызова инструмента не принимается. Работай инструментами; "
-    f"закончив, вызови {TOOL_FINISH}."
+    "Ответ без вызова инструмента не выполняется: работа идёт только вызовами инструментов, "
+    f"задание закрывает {TOOL_FINISH}."
 )
 FINISH_REJECTED_HEAD = "финал отклонён"
 FINISH_REJECTED = (
-    f"{FINISH_REJECTED_HEAD}: исправь и вызови {TOOL_FINISH} снова; полный вывод стража ниже:\n"
+    f"{FINISH_REJECTED_HEAD}: причины ниже, это полный вывод стража; {TOOL_FINISH} "
+    "принимается, когда страж не находит причин:\n"
 )
 STEP_REJECTED_HEAD = "шаг не принят"
 STEP_REJECTED = (
-    f"{STEP_REJECTED_HEAD}: исправь и вызови {TOOL_STEP_DONE} снова; шаг, который по заданию "
-    "заканчивается красным тестом, закрывается вместе с правкой; полный вывод стража ниже:\n"
+    f"{STEP_REJECTED_HEAD}: причины ниже, это полный вывод стража; {TOOL_STEP_DONE} "
+    "принимается, когда страж не находит причин; шаг, который по заданию заканчивается "
+    "красным тестом, закрывается вместе с правкой:\n"
 )
 CODE_NUDGE_TEXT = (
-    "Ответ без вызова инструмента не принимается. Пиши код в execute; "
-    'закончив, вызови в нём finish("итог").'
+    "Ответ без вызова инструмента не выполняется: код выполняется только вызовом execute, "
+    'задание закрывает finish("итог") внутри него.'
 )
 TEXT_CALL = re.compile(r"<tool_call>|^\s*[A-Za-z_]\w*\s*\(", re.MULTILINE)
 TEXT_CALL_TEXT = (
@@ -69,14 +70,13 @@ TEXT_CALL_TEXT = (
     "текст ответа не выполняется"
 )
 CODE_FINISH_REJECTED = (
-    f"{FINISH_REJECTED_HEAD}: исправь и снова вызови finish() в execute; "
-    "полный вывод стража ниже:\n"
+    f"{FINISH_REJECTED_HEAD}: причины ниже, это полный вывод стража; finish() принимается, "
+    "когда страж не находит причин:\n"
 )
 CODE_STEP_REJECTED = (
-    f"{STEP_REJECTED_HEAD}: скрипт остановлен (StepRejected); исправь и снова вызови "
-    "step_done() в следующем execute либо сразу вызови finish() после правок. "
-    "step_done() необязателен: finish() закроет все шаги сам; "
-    "полный вывод стража ниже:\n"
+    f"{STEP_REJECTED_HEAD}: скрипт остановлен (StepRejected), причины ниже, это полный вывод "
+    "стража; step_done() принимается, когда страж не находит причин. step_done() "
+    "необязателен: finish() закрывает все шаги сам:\n"
 )
 FINISH_LOOP_LIMIT = 3
 FINISH_LOOP_QUESTION = (
@@ -110,19 +110,19 @@ NUMBERS = re.compile(r"\d+")
 SPACES = re.compile(r"\s+")
 NUMBER_PLACEHOLDER = "#"
 REPEAT_TURN = (
-    "Этот вызов ты уже делал (вызов {number}), результат был выше и не изменился. "
-    "Прочитанное держи в переменных. Следующий вызов должен изменить файл "
-    f"({TOOL_EDIT_FILE}/{TOOL_WRITE_FILE}), запустить проверку или вызвать {TOOL_FINISH}()/"
-    f"{TOOL_ASK_OWNER}(). Если не знаешь, что править, — {TOOL_ASK_OWNER}()."
+    "Вызов не выполнен: он повторяет вызов {number}, файлы с тех пор не менялись, ответ тот же "
+    "и виден выше.\nПовтор выполняется, когда меняются файлы или вывод того вызова свёрнут."
 )
 CODE_REPEAT_TURN = (
-    "Этот вызов ты уже делал (вызов {number}; повтором считается и тот же вызов с другими "
-    "числами), результат был выше и не изменился. "
-    "Прочитанное держи в переменных. Следующий вызов execute должен изменить файл "
-    "(edit/write), запустить проверку или вызвать finish()/ask_owner(). "
-    "Если не знаешь, что править, — ask_owner()."
+    "Вызов не выполнен: он повторяет вызов {number} (повтором считается и тот же код с другими "
+    "числами), файлы с тех пор не менялись, ответ тот же и виден выше."
+    "\nПовтор выполняется, когда меняются файлы или вывод того вызова свёрнут."
+)
+REFUSAL_REPEAT_TURN = (
+    "Вызов повторяет отказ вызова {number}, файлы с тех пор не менялись, ответ тот же:\n{refusal}"
 )
 REPEAT_REASON = "модель повторяет {call}"
+REFUSAL_REPEAT_REASON = "модель повторяет вызов, на который среда отказала"
 REPEAT_SKIPPED = "не выполнено: стоп-кран на повторах"
 UNKNOWN_TOOL_LIMIT = 3
 UNKNOWN_TOOL_REASON = "модель шлёт вызовы неизвестных инструментов"
@@ -204,6 +204,9 @@ class Segment:
     skipped: int = 0
     recent_calls: list[tuple[str, str]] = field(default_factory=list)
     first_numbers: dict[tuple[str, str], int] = field(default_factory=dict)
+    first_calls: dict[tuple[str, str], str] = field(default_factory=dict)
+    refusals: dict[tuple[str, str], tuple[int, int]] = field(default_factory=dict)
+    refusal: str | None = None
     repeated: int = 0
     near_entry: tuple[str, str] | None = None
     near_count: int = 0
@@ -252,6 +255,14 @@ def _script_code(arguments: str) -> str:
     except (ValueError, AttributeError):
         return ""
     return code if isinstance(code, str) else ""
+
+
+def _output_shown(seg: Segment, entry: tuple[str, str]) -> bool:
+    call_id = seg.first_calls.get(entry)
+    for message in reversed(seg.messages):
+        if message.get("role") == "tool" and message.get("tool_call_id") == call_id:
+            return not str(message.get("content") or "").startswith(FOLDED_OUTPUT_PREFIX)
+    return call_id is None
 
 
 def _near_key(name: str, args: dict[str, Any]) -> str | None:
@@ -569,7 +580,7 @@ class AgentLoop:
             seg.near_hit = True
             seg.repeat_reason = REPEAT_REASON.format(call=_call_label(call.name, args))
             return REPEAT_SKIPPED, None
-        if repeats and entry in seg.first_numbers:
+        if repeats and entry in seg.first_numbers and _output_shown(seg, entry):
             if repeats + 1 >= self._limits.max_repeats + REPEAT_TURNS:
                 seg.repeat_reason = REPEAT_REASON.format(call=_call_label(call.name, args))
                 return REPEAT_SKIPPED, None
@@ -577,9 +588,13 @@ class AgentLoop:
             seg.turn_number = seg.first_numbers[entry]
             template = CODE_REPEAT_TURN if self._tools.code_mode else REPEAT_TURN
             return template.format(number=seg.turn_number), None
+        seg.refusal = None
         text, summary = await self._run_tool(call, args, seg)
         if call.name not in READ_ONLY_TOOLS:
             seg.tree_fingerprint = None
+        repeated = self._refusal_repeat(seg, entry)
+        if repeated is not None:
+            return repeated, None
         number = seg.steps
         if call.name == TOOL_EXECUTE:
             self._script_calls += 1
@@ -587,9 +602,26 @@ class AgentLoop:
             counter = CODE_COUNTER.format(number=number, thousands=round(seg.context_tokens / 1000))
             text = f"{text}\n{counter}" if text else counter
         seg.first_numbers[entry] = number
+        seg.first_calls[entry] = call.id
+        if seg.refusal is not None:
+            seg.refusals[(seg.refusal, entry[1])] = (number, 0)
         if seg.near_count == 1:
             seg.near_number = number
         return text, summary
+
+    def _refusal_repeat(self, seg: Segment, entry: tuple[str, str]) -> str | None:
+        if seg.refusal is None:
+            return None
+        key = (seg.refusal, entry[1])
+        known = seg.refusals.get(key)
+        if known is None:
+            return None
+        number, count = known[0], known[1] + 1
+        seg.refusals[key] = (number, count)
+        if count + 1 >= self._limits.max_repeats + REPEAT_TURNS:
+            seg.repeat_reason = REFUSAL_REPEAT_REASON
+            return REPEAT_SKIPPED
+        return REFUSAL_REPEAT_TURN.format(number=number, refusal=seg.refusal)
 
     def _unknown_tool(self, name: str, seg: Segment) -> str:
         seg.unknown_calls += 1
@@ -633,6 +665,7 @@ class AgentLoop:
             return f"ошибка инструмента: {type(exc).__name__}: {exc}", None
         if outcome.green is not None:
             seg.red_runs = 0 if outcome.green else seg.red_runs + 1
+        seg.refusal = outcome.refusal
         if outcome.mutating and self._on_change is not None:
             await self._on_change(f"{call.name}: {(outcome.text.splitlines() or [''])[0]}")
         if outcome.control is None:

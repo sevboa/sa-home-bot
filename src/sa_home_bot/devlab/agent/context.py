@@ -13,8 +13,8 @@ REASONING_FIELD = "reasoning_content"
 REASONING_FIELDS = (REASONING_FIELD, "reasoning", "reasoning_details")
 FOLDED_OUTPUT_PREFIX = "[вывод свёрнут"
 FOLDED_OUTPUT = (
-    FOLDED_OUTPUT_PREFIX + ": {size} симв.; был показан раньше — бери из переменных скрипта"
-    " или перечитай частью (read с диапазоном / grep)]"
+    FOLDED_OUTPUT_PREFIX + ": {size} симв.; был показан раньше, повтор этого вызова "
+    "выполняется заново]"
 )
 ARGUMENT_KEEP_CHARS = 200
 ARGUMENT_LONG_CHARS = 300
