@@ -13,7 +13,12 @@ from sa_home_bot.devlab import protocol
 from sa_home_bot.devlab.hub import http, mcp_http
 from sa_home_bot.devlab.hub.mcp_tools import TOOLS_BY_NAME
 from sa_home_bot.devlab.hub.store import HubStore
-from sa_home_bot.devlab.hub.task_parts import compose_task
+from sa_home_bot.devlab.hub.task_parts import (
+    DESCRIPTIONS,
+    FORBIDDEN_NOTE,
+    TITLE_DESCRIPTION,
+    compose_task,
+)
 from sa_home_bot.utils.process import run
 from tests.unit.support.fakes import FakeNodes
 
@@ -263,11 +268,16 @@ def test_submit_schema_describes_each_part():
     assert protocol.FIELD_TITLE in schema["properties"]
     assert protocol.FIELD_TITLE not in schema["required"]
     assert not {protocol.TASK_EXAMPLE, protocol.TASK_SOURCES} & set(schema["required"])
-    headings = ("## Цель", "## Образец", "## Источники", "## Границы")
-    for name, heading in zip(protocol.TASK_PARTS, headings, strict=True):
-        assert heading in schema["properties"][name]["description"]
-    epic_item = TOOLS_BY_NAME[protocol.TOOL_EPIC_SUBMIT].schema()["properties"]["tasks"]["items"]
+    for name in protocol.TASK_PARTS:
+        assert schema["properties"][name]["description"] == DESCRIPTIONS[name]
+    assert schema["properties"][protocol.FIELD_TITLE]["description"] == TITLE_DESCRIPTION
+    assert FORBIDDEN_NOTE in TOOLS_BY_NAME[protocol.TOOL_SUBMIT].description
+    epic_tool = TOOLS_BY_NAME[protocol.TOOL_EPIC_SUBMIT]
+    epic_item = epic_tool.schema()["properties"]["tasks"]["items"]
     assert set(protocol.TASK_PARTS) <= set(epic_item["properties"])
+    for name in protocol.TASK_PARTS:
+        assert epic_item["properties"][name]["description"] == DESCRIPTIONS[name]
+    assert epic_item["properties"]["title"]["description"] == TITLE_DESCRIPTION
 
 
 async def test_task_at_limit_is_queued(client, store, alice):

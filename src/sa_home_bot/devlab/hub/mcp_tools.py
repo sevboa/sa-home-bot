@@ -395,7 +395,7 @@ TASK_PART_PARAMS = tuple(
 EPIC_TASK_ITEM: dict[str, Any] = {
     "type": "object",
     "properties": {
-        "title": {"type": "string", "description": "Заголовок задачи, пойдёт в коммит."},
+        "title": {"type": "string", "description": TITLE_DESCRIPTION},
         **{
             name: {"type": "string", "description": DESCRIPTIONS[name]}
             for name in protocol.TASK_PARTS
@@ -437,7 +437,7 @@ TOOLS: tuple[Tool, ...] = (
         " Если модели нет в каталоге, задание всё равно встанет в очередь и будет ждать её;"
         " ответ предупредит об этом в warnings."
         " Задача ставится четырьмя полями, хаб собирает из них task.md с разделами «## Цель»,"
-        " «## Образец», «## Источники», «## Границы» (ресурс devlab://task-template)."
+        " «## Образец», «## Источники», «## Границы»; требования к полям — в их описаниях."
         f" {FORBIDDEN_NOTE}"
         f" Собранный текст длиннее {protocol.TASK_LONG_CHARS} знаков отклоняется.",
         (
@@ -498,7 +498,8 @@ TOOLS: tuple[Tool, ...] = (
                 "Задачи по порядку: объекты {title, goal, example, sources, bounds, model,"
                 " profile, paths, depends_on}; goal, example, sources, bounds — как в"
                 " devlab_submit, хаб собирает из них task.md; paths — непустой список путей,"
-                " depends_on — индексы прежних задач с нуля.",
+                " depends_on — индексы прежних задач с нуля."
+                f" {FORBIDDEN_NOTE}",
                 required=True,
                 items=EPIC_TASK_ITEM,
             ),

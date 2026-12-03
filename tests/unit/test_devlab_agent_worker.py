@@ -28,6 +28,7 @@ from sa_home_bot.devlab.executor.agent_worker import (
 )
 from sa_home_bot.devlab.executor.hub import ExecutorHub, HubRequestError
 from sa_home_bot.devlab.executor.routing import CatalogEntry
+from sa_home_bot.devlab.hub.task_parts import DESCRIPTIONS, FORBIDDEN_NOTE, TITLE_DESCRIPTION
 from sa_home_bot.utils.files import load_model
 from tests.unit import test_devlab_executor as executor_tests
 from tests.unit.support.fakes import ScriptedChatModel, StaticCatalog, local_entry, tool_reply
@@ -519,7 +520,9 @@ async def test_plan_check_role_gets_task_template(env):
 
     system = model.seen[0][0]["content"]
     assert system.index("роль архитектора") < system.index(task_template.ARCHITECT_HEADER)
-    assert system.endswith(task_template.TEMPLATE_PATH.read_text(encoding="utf-8").strip())
+    assert system.endswith(task_template.architect_section())
+    for text in (*DESCRIPTIONS.values(), TITLE_DESCRIPTION, FORBIDDEN_NOTE):
+        assert text in system
     assert job_id
 
 
