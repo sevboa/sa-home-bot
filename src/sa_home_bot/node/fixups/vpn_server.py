@@ -585,7 +585,10 @@ def xray_blocks_private(config: dict) -> bool:
     if routing.get("domainStrategy") != XRAY_ROUTING_DOMAIN_STRATEGY:
         return False
     rules = [_normalized_rule(r) for r in routing.get("rules", [])]
-    return all(_normalized_rule(r) in rules for r in xray_private_block_rules(config))
+    return all(
+        _normalized_rule(r) in rules
+        for r in xray_private_block_rules(config) + xray_ru_block_rules(config)
+    )
 
 
 def with_private_block(config: dict) -> dict:
