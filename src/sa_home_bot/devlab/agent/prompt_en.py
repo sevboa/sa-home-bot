@@ -625,7 +625,7 @@ _API_V5_GLOB = (
     "glob",
     "def glob(pattern: str) -> list[str]: ...",
     "paths of project files matching a pattern: * within a directory, ** across directories, "
-    "? one character",
+    "? one character; glob is this function, not the glob module: glob(\"src/**/*.py\")",
 )
 _API_V5_TODO = (
     "todo",
