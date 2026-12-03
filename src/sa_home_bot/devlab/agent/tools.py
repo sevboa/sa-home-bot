@@ -430,6 +430,14 @@ class ToolBox:
             return True
         return name in self._handlers
 
+    def script_code(self, name: str, args: dict[str, Any]) -> str | None:
+        if name == TOOL_EXECUTE:
+            code = args.get("code")
+            return code if isinstance(code, str) else None
+        if self._spec.code_mode and not args:
+            return self._call_expression(name)
+        return None
+
     def _call_expression(self, name: str) -> str | None:
         if "(" not in name:
             return None

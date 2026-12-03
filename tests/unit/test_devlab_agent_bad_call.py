@@ -8,6 +8,7 @@ from sa_home_bot.devlab.agent.guard import FinishGuard
 from sa_home_bot.devlab.agent.loop import (
     REPEAT_SKIPPED,
     UNKNOWN_TOOL_REASON,
+    AgentLimits,
     AgentLoop,
     AgentStatus,
     Crane,
@@ -102,3 +103,28 @@ async def test_script_function_called_directly_still_runs_in_code_mode(tmp_path)
     assert result.status is AgentStatus.FINISHED
     first = tool_results(model)[0]
     assert first.startswith(SCRIPT_TOOL_NOTE.format(name="read"))
+
+
+def grep_calls(count):
+    return [
+        tool_reply(f'grep("VALUE", "src/app.py", context={n})', f"c{n}") for n in range(count)
+    ]
+
+
+async def test_expression_series_with_changing_number_trips_near_repeat(tmp_path):
+    limit = AgentLimits().max_near_repeats
+    model = ScriptedChatModel(*grep_calls(limit + 2), tool_reply(TOOL_FINISH, "cf", summary="d"))
+    result = await make_loop(tmp_path, model, code_mode=True).run("rules", "task")
+    assert result.crane is Crane.REPEAT
+
+
+async def test_expression_series_broken_by_edit_is_not_near_repeat(tmp_path):
+    limit = AgentLimits().max_near_repeats
+    calls = grep_calls(limit - 1)
+    calls.append(tool_reply(TOOL_EXECUTE, "e1", code="write('src/app.py', 'VALUE = 2\\n')"))
+    calls.extend(
+        tool_reply(f'grep("VALUE", "src/app.py", context={n})', f"d{n}") for n in range(limit - 1)
+    )
+    model = ScriptedChatModel(*calls, tool_reply(TOOL_FINISH, "cf", summary="d"))
+    result = await make_loop(tmp_path, model, code_mode=True).run("rules", "task")
+    assert result.status is AgentStatus.FINISHED
