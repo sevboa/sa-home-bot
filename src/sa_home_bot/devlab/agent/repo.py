@@ -111,17 +111,22 @@ class AgentRepo:
                 hub_tip = await self._mirror.resolve(self._wip_branch)
             except GitError:
                 hub_tip = ""
+            try:
+                prior = "" if hub_tip else await self._mirror.resolve(self._agent_branch)
+            except GitError:
+                prior = ""
             if not (self._git_dir / "HEAD").exists():
                 self._git_dir.parent.mkdir(parents=True, exist_ok=True)
                 await self._mirror.runner.run("init", "--bare", "-q", git_dir=self._git_dir)
                 await self._git("config", "core.bare", "false")
             self._workdir.mkdir(parents=True, exist_ok=True)
-            wanted = [self._base, *([hub_tip] if hub_tip else [])]
+            seed = hub_tip or prior
+            wanted = [self._base, *([seed] if seed else [])]
             await self._git("fetch", "-q", str(self._mirror.git_dir), *wanted)
             await self._git("update-ref", BASE_REF, self._base)
             await self._git("symbolic-ref", HEAD_REF, self._wip_ref)
             head = await self._head()
-            floor = hub_tip or self._base
+            floor = seed or self._base
             if not (head and await self._is_ancestor(floor, head)):
                 await self._git("update-ref", self._wip_ref, floor)
                 await self._git("reset", "-q", "--hard")
