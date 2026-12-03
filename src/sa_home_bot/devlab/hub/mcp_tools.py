@@ -14,7 +14,7 @@ from sa_home_bot.devlab.hub.task_parts import (
     DESCRIPTIONS,
     FORBIDDEN_NOTE,
     LEGACY_TASK_HINT,
-    LONG_TASK_HINT,
+    LONG_TASK_COUNTED,
     TITLE_DESCRIPTION,
     compose_task,
     part_reasons,
@@ -128,8 +128,8 @@ async def model_warnings(ctx: Context, model: str) -> list[str]:
 def check_task_length(task: str) -> None:
     if len(task) > protocol.TASK_LONG_CHARS:
         raise HubError(
-            f"Задача длинная ({len(task)} знаков > {protocol.TASK_LONG_CHARS}), не поставлена:"
-            f" {LONG_TASK_HINT}."
+            f"Задача не поставлена: собранный текст {len(task)} знаков, предел"
+            f" {protocol.TASK_LONG_CHARS}; {LONG_TASK_COUNTED}."
         )
 
 
@@ -351,8 +351,16 @@ async def answer(ctx: Context, id: str, text: str) -> Any:
     return await send(ctx, protocol.MSG_ANSWER, id, {protocol.PAYLOAD_TEXT: text})
 
 
-async def resume(ctx: Context, id: str, text: str = "", model: str | None = None) -> Any:
+async def resume(
+    ctx: Context,
+    id: str,
+    text: str = "",
+    model: str | None = None,
+    unlock: list[str] | None = None,
+) -> Any:
     payload: dict[str, Any] = {}
+    if unlock:
+        payload[protocol.PAYLOAD_UNLOCK] = unlock
     if text.strip():
         payload[protocol.PAYLOAD_TEXT] = text
     if model is not None:
@@ -643,6 +651,12 @@ TOOLS: tuple[Tool, ...] = (
             ID,
             Param("text", "string", "Замечания или указания для агента."),
             Param("model", "string", "Другая модель из devlab_models, если нужно сменить."),
+            Param(
+                "unlock",
+                "array",
+                "Пути тест-файлов тестера, которые следующий круг этого задания может править.",
+                items={"type": "string"},
+            ),
         ),
         resume,
     ),

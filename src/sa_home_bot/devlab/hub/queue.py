@@ -917,6 +917,11 @@ class HubQueue:
                 model = payload.get(protocol.PAYLOAD_MODEL)
                 if model is not None and (not isinstance(model, str) or not model.strip()):
                     raise HubError("model: непустая строка")
+                unlock = payload.get(protocol.PAYLOAD_UNLOCK) or []
+                if not isinstance(unlock, list) or not all(
+                    isinstance(p, str) and p.strip() for p in unlock
+                ):
+                    raise HubError("unlock: список путей")
                 if job.status != protocol.STATUS_QUEUED:
                     await self._set_status(conn, job, protocol.STATUS_QUEUED)
                 text = payload.get(protocol.PAYLOAD_TEXT)
@@ -928,6 +933,10 @@ class HubQueue:
                 }
                 if remarks:
                     params[protocol.PARAM_REMARKS] = remarks
+                opened = {p.strip() for p in unlock}
+                locked = params.get(protocol.PARAM_EPIC_LOCKED)
+                if opened and locked:
+                    params[protocol.PARAM_EPIC_LOCKED] = [p for p in locked if p not in opened]
                 await conn.execute(
                     "UPDATE jobs SET params = ? WHERE id = ?",
                     (json.dumps(params, ensure_ascii=False), job_id),

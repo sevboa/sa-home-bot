@@ -205,6 +205,10 @@ async def test_job_lifecycle(client, store, alice):
     assert resumed["status"] == protocol.STATUS_QUEUED
     assert resumed["warnings"]
     assert (await store.queue.get_job(job_id)).model == "other"
+    _, unlocked = await call(
+        client, alice, protocol.TOOL_RESUME, id=job_id, unlock=["tests/test_a.py"]
+    )
+    assert unlocked["status"] == protocol.STATUS_QUEUED
 
 
 async def test_known_model_gives_no_warning(client, store, alice):

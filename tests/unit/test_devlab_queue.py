@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import sqlite3
 from datetime import datetime, time, timedelta
 
@@ -252,6 +253,24 @@ async def test_resume_queued_replaces_remarks_and_model(queue):
     resumed = await queue.get_job(job.id)
     assert S.PARAM_REMARKS not in resumed.params
     assert resumed.model == MODEL
+
+
+async def test_resume_unlock_removes_paths_from_epic_locked(queue):
+    job = await finished_job(queue, S.MSG_FAILED)
+    locked = ["tests/test_a.py", "tests/test_b.py"]
+    async with queue._db.transaction() as conn:
+        await conn.execute(
+            "UPDATE jobs SET params = ? WHERE id = ?",
+            (json.dumps({**job.params, S.PARAM_EPIC_LOCKED: locked}), job.id),
+        )
+    await queue.post_from_client(
+        CLIENT, job.id, S.MSG_RESUME, {S.PAYLOAD_UNLOCK: ["tests/test_a.py", "tests/other.py"]}
+    )
+    assert (await queue.get_job(job.id)).params[S.PARAM_EPIC_LOCKED] == ["tests/test_b.py"]
+    await queue.post_from_client(CLIENT, job.id, S.MSG_RESUME, {S.PAYLOAD_TEXT: "ещё"})
+    assert (await queue.get_job(job.id)).params[S.PARAM_EPIC_LOCKED] == ["tests/test_b.py"]
+    with pytest.raises(HubError, match="unlock"):
+        await queue.post_from_client(CLIENT, job.id, S.MSG_RESUME, {S.PAYLOAD_UNLOCK: "tests/x"})
 
 
 async def test_resume_queued_preserves_queue_order(queue):
