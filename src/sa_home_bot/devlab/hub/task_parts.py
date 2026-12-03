@@ -56,10 +56,7 @@ LEGACY_TASK_HINT = (
     " example и sources (по желанию); хаб соберёт из них task.md"
 )
 
-LONG_TASK_HINT = (
-    "сократи goal, example, sources и bounds или раздели задачу на несколько;"
-    " правила проекта и шаги не повторяй"
-)
+LONG_TASK_COUNTED = "считается собранный текст goal, example, sources и bounds вместе"
 
 
 def requirements_text() -> str:

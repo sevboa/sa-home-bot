@@ -404,8 +404,8 @@ def _violation(relative):
         return f"путь {relative} вне проекта: запись открыта только для путей внутри проекта"
     if _matches(relative, _CONFIG.get("locked", [])):
         return (
-            f"путь {relative}: файл тестера, запись отклонена; правка доступна только через "
-            "ответ владельца (ask_owner)"
+            f"путь {relative} — тест-файл тестера, запись закрыта; её открывает отвечающий, "
+            "когда возвращает задание с этим путём в unlock"
         )
     if _matches(relative, _CONFIG["closed"]):
         return f"путь {relative} закрыт для правок правилами проекта"

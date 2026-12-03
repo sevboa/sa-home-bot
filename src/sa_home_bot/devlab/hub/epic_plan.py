@@ -7,7 +7,7 @@ from pathlib import PurePosixPath
 from typing import Protocol
 
 from sa_home_bot.devlab import protocol
-from sa_home_bot.devlab.hub.task_parts import LONG_TASK_HINT, goal_of
+from sa_home_bot.devlab.hub.task_parts import LONG_TASK_COUNTED, goal_of
 
 TESTS_DIR = "tests"
 TEST_FILE_PATTERN = "test_*.py"
@@ -113,8 +113,8 @@ def _label(index: int, task: PlanTask) -> str:
 
 def _length_reasons(tasks: Sequence[PlanTask]) -> list[str]:
     return [
-        f"{_label(i, t)}: собранный текст {len(t.task)} знаков > {protocol.TASK_LONG_CHARS};"
-        f" {LONG_TASK_HINT}"
+        f"{_label(i, t)}: собранный текст {len(t.task)} знаков, предел"
+        f" {protocol.TASK_LONG_CHARS}; {LONG_TASK_COUNTED}"
         for i, t in enumerate(tasks)
         if len(t.task) > protocol.TASK_LONG_CHARS
     ]
