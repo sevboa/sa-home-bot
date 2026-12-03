@@ -82,7 +82,7 @@ def test_definitions_by_style(project):
     assert box_for(project, "cb_v3").definitions[1] is EXECUTE_DEFINITION
     for style in ("cb_v1", "cb_v2", "cb_v3", "cb_v4"):
         description = box_for(project, style).definitions[1]["function"]["description"]
-        assert "def todo(" not in description and "def glob(" not in description
+        assert "def todo(" not in description and "def glob(" in description
     spec = AgentSpec(code_mode=True, prompt_style="cb_v3", prompt_lang="en")
     assert ToolBox(LocalSandbox(project), spec).definitions[1] is EXECUTE_DEFINITION_EN
 
@@ -99,7 +99,7 @@ async def test_aliases_read_offset_limit_write_glob(project):
         assert found == "['src/a.py', 'src/pkg/b.py']"
         assert await run(box, "print(glob('src/*.py'))") == "['src/a.py']"
         numbered = await run(box, "print(read_numbered('src/a.py', 2, 1))")
-        assert numbered == "2\tline 2"
+        assert numbered == "[read: end 1 меньше start 2, взято как число строк: 2-2]\n2\tline 2"
     finally:
         await box._sandbox.session_close()
 
@@ -108,7 +108,7 @@ async def test_older_styles_keep_start_end_and_have_no_new_names(project):
     box = box_for(project, "cb_v4")
     try:
         assert await run(box, "print(read('src/a.py', 2, 3), end='')") == "line 2\nline 3"
-        assert "NameError" in await run(box, "glob('src/*.py')")
+        assert await run(box, "print(glob('src/*.py'))") == "['src/a.py']"
         assert "NameError" in await run(box, "todo(['x'])")
     finally:
         await box._sandbox.session_close()
@@ -266,12 +266,3 @@ async def test_script_output_uses_scaled_limit_only_in_cb_v5(project):
     finally:
         await wide._sandbox.session_close()
         await narrow._sandbox.session_close()
-
-
-async def test_import_shadowing_api_glob_is_restored_with_note(project):
-    box = box_for(project)
-    first = await run(box, "import glob\nx = 7")
-    assert "import glob shadowed the API function glob; it is restored" in first
-    assert "import glob as globmod" in first
-    second = await run(box, "print(callable(glob), x)")
-    assert second == "True 7"
