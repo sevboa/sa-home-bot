@@ -44,6 +44,20 @@ AWG (`awg0`, `awg1`) этой дыры нет: через туннель не о
 
 Тесты: `tests/unit/test_fixups_xray_private_block.py`.
 
+## Находка 2026-12-03: клиенты Reality пробили к российским адресам
+Серверный xray выпускал с клиентских входов (reality-in, reality-alt, reality-xhttp) трафик к
+российским назначениям через `freedom`, и российские сервисы видели IP сервера (клиентские конфиги
+шлют РФ напрямую, а сервер — нет). В тот же день расширен `with_private_block`
+(`node/fixups/vpn_server.py`): к приватным правилам добавлены RU-правила `xray_ru_block_rules` —
+те же клиентские входы, `outboundTag: block`, домены `domain:<суффикс>` по TLD `ru`/`xn--p1ai`/`su`
+и `DIRECT_SUFFIXES` (`reality/routing.py`; только в форме `domain:` — голая строка у xray матчит
+подстрокой), IP — CIDR из `reality/ru_cidrs.txt`. Входы `api-in` и `warp-probe` не задеваются
+(`xray_client_inbound_tags`). Правила стоят за приватными, `blackhole` с тегом `block` общий,
+`domainStrategy = IPIfNonMatch` прежний; `xray_blocks_private` проверяет как раньше только
+приватные правила (RU-правила перегенерируются `with_private_block` и не исчезают сами). Применение
+и рестарты — как раньше. Тесты: `tests/unit/test_fixups_xray_ru_block.py`,
+`tests/unit/test_fixups_xray_private_block.py` (покрытие входов расширено на RU-правила).
+
 ## Находка 2026-11-23: conntrack ion забит мёртвыми сокетами
 На ion (464 МБ RAM) таблица conntrack была заполнена на 75–100%: `nf_conntrack_max=4096`
 (дефолт для малой памяти), `nf_conntrack_tcp_timeout_established=432000` (5 суток). Около 2950 записей —

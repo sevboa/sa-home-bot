@@ -44,6 +44,8 @@ from sa_home_bot.node.fixups.privileged import (
     temp_file,
     unit_is_active,
 )
+from sa_home_bot.reality.routing import DIRECT_SUFFIXES, TLD_SUFFIXES
+from sa_home_bot.vpn.ru_rules import CIDR_DATA
 
 AWG_SUDOERS_FILE = "50-sa-home-node-awg"
 NFT_PORT_COMMENT = "# sa-home vpn (nodectl fix)"
@@ -518,6 +520,7 @@ XRAY_BLOCKED_DEST_DOMAINS = (
     "domain:internal",
     "domain:lan",
 )
+XRAY_RU_BLOCK_DOMAINS = tuple(f"domain:{s}" for s in (*TLD_SUFFIXES, *DIRECT_SUFFIXES))
 
 
 def xray_client_inbound_tags(config: dict) -> list[str]:
@@ -547,6 +550,29 @@ def xray_private_block_rules(config: dict) -> list[dict]:
     ]
 
 
+def _ru_cidrs() -> list[str]:
+    with CIDR_DATA.open() as data:
+        return [line.strip() for line in data if line.strip()]
+
+
+def xray_ru_block_rules(config: dict) -> list[dict]:
+    tags = xray_client_inbound_tags(config)
+    return [
+        {
+            "type": "field",
+            "inboundTag": tags,
+            "outboundTag": XRAY_BLOCK_OUTBOUND_TAG,
+            "domain": list(XRAY_RU_BLOCK_DOMAINS),
+        },
+        {
+            "type": "field",
+            "inboundTag": tags,
+            "outboundTag": XRAY_BLOCK_OUTBOUND_TAG,
+            "ip": _ru_cidrs(),
+        },
+    ]
+
+
 def _normalized_rule(rule: dict) -> dict:
     out = dict(rule)
     if "inboundTag" in out:
@@ -572,7 +598,9 @@ def with_private_block(config: dict) -> dict:
     kept = [r for r in routing.get("rules", []) if r.get("outboundTag") != XRAY_BLOCK_OUTBOUND_TAG]
     api_rules = [r for r in kept if XRAY_API_INBOUND_TAG in r.get("inboundTag", [])]
     other_rules = [r for r in kept if r not in api_rules]
-    routing["rules"] = api_rules + xray_private_block_rules(out) + other_rules
+    routing["rules"] = (
+        api_rules + xray_private_block_rules(out) + xray_ru_block_rules(out) + other_rules
+    )
     return out
 
 
