@@ -58,6 +58,13 @@ AWG (`awg0`, `awg1`) этой дыры нет: через туннель не о
 и рестарты — как раньше. Тесты: `tests/unit/test_fixups_xray_ru_block.py`,
 `tests/unit/test_fixups_xray_private_block.py` (покрытие входов расширено на RU-правила).
 
+## Находка 2026-12-03: проверка фикс-апа требует и RU-правил
+`nodectl fix` на серверах, где приватный блок уже стоял, показывал `xray-private-block` как
+«уже применено» и не дописывал российский блок: проверка `xray_blocks_private`
+(`node/fixups/vpn_server.py`) смотрела только приватные правила. В тот же день проверка
+требует также всех правил `xray_ru_block_rules`, поэтому фикс-ап дописывает RU-правила и на
+таких серверах. Тесты: `tests/unit/test_fixups_xray_ru_block_check.py`.
+
 ## Находка 2026-11-23: conntrack ion забит мёртвыми сокетами
 На ion (464 МБ RAM) таблица conntrack была заполнена на 75–100%: `nf_conntrack_max=4096`
 (дефолт для малой памяти), `nf_conntrack_tcp_timeout_established=432000` (5 суток). Около 2950 записей —
