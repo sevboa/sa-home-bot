@@ -260,6 +260,8 @@ def test_submit_schema_describes_each_part():
     assert "task" not in schema["properties"]
     assert set(protocol.TASK_PARTS) <= set(schema["properties"])
     assert {protocol.TASK_GOAL, protocol.TASK_BOUNDS} <= set(schema["required"])
+    assert protocol.FIELD_TITLE in schema["properties"]
+    assert protocol.FIELD_TITLE not in schema["required"]
     assert not {protocol.TASK_EXAMPLE, protocol.TASK_SOURCES} & set(schema["required"])
     headings = ("## Цель", "## Образец", "## Источники", "## Границы")
     for name, heading in zip(protocol.TASK_PARTS, headings, strict=True):
@@ -286,6 +288,43 @@ async def test_long_task_is_rejected(client, store, alice):
     is_error, text = await submit(client, alice, goal=goal_for_length(size))
     assert is_error
     assert str(size) in text and "не поставлена" in text
+    assert await store.queue.list_jobs() == []
+
+
+async def test_title_heads_task_and_shows_in_list_and_status(client, store, alice):
+    await register(client, store, alice)
+    _, submitted = await submit(client, alice, title="  Заголовок задачи ")
+    job_id = submitted["job"]["id"]
+    assert submitted["job"][protocol.FIELD_TITLE] == "Заголовок задачи"
+    _, detail = await call(client, alice, protocol.TOOL_STATUS, id=job_id)
+    assert detail["task"] == "# Заголовок задачи\n\n## Цель\ng\n\n## Границы\nb\n"
+    assert detail[protocol.FIELD_TITLE] == "Заголовок задачи"
+    _, jobs = await call(client, alice, protocol.TOOL_LIST)
+    assert [job[protocol.FIELD_TITLE] for job in jobs] == ["Заголовок задачи"]
+
+
+@pytest.mark.parametrize("title", [None, "", "   "])
+async def test_submit_without_title_keeps_task_as_before(client, store, alice, title):
+    await register(client, store, alice)
+    overrides = {} if title is None else {"title": title}
+    _, submitted = await submit(client, alice, **overrides)
+    _, detail = await call(client, alice, protocol.TOOL_STATUS, id=submitted["job"]["id"])
+    assert detail["task"] == "## Цель\ng\n\n## Границы\nb\n"
+    assert detail[protocol.FIELD_TITLE] == ""
+
+
+async def test_multiline_title_is_refused(client, store, alice):
+    await register(client, store, alice)
+    is_error, text = await submit(client, alice, title="a\nb")
+    assert is_error and "title — одна строка" in text
+    assert await store.queue.list_jobs() == []
+
+
+async def test_title_counts_toward_task_length(client, store, alice):
+    await register(client, store, alice)
+    goal = goal_for_length(protocol.TASK_LONG_CHARS)
+    is_error, text = await submit(client, alice, goal=goal, title="T")
+    assert is_error and "не поставлена" in text
     assert await store.queue.list_jobs() == []
 
 
