@@ -15,8 +15,11 @@ from sa_home_bot.devlab.hub.task_parts import (
     FORBIDDEN_NOTE,
     LEGACY_TASK_HINT,
     LONG_TASK_HINT,
+    TITLE_DESCRIPTION,
     compose_task,
     part_reasons,
+    title_of,
+    title_reasons,
 )
 
 RESOURCES_DIR = Path(__file__).parent / "resources"
@@ -91,6 +94,7 @@ class Tool:
 def job_view(job: Any, with_task: bool = True) -> dict[str, Any]:
     data = wire_job(job)
     data[protocol.FIELD_ACTIVE_S] = job.active_s()
+    data[protocol.FIELD_TITLE] = title_of(job.task)
     if not with_task:
         del data["task"]
     return data
@@ -157,6 +161,7 @@ async def submit(
     purpose: str = protocol.PURPOSE_DEV,
     depends_on: list[str] | None = None,
     fallback: str = "",
+    title: str = "",
 ) -> Any:
     parts = {
         protocol.TASK_GOAL: goal,
@@ -164,10 +169,10 @@ async def submit(
         protocol.TASK_SOURCES: sources,
         protocol.TASK_BOUNDS: bounds,
     }
-    reasons = part_reasons(parts)
+    reasons = [*title_reasons(title), *part_reasons(parts)]
     if reasons:
         raise HubError(f"{protocol.TOOL_SUBMIT}: " + "; ".join(reasons))
-    task = compose_task(parts)
+    task = compose_task(parts, title)
     if purpose != protocol.PURPOSE_BENCH:
         check_task_length(task)
     if not base_branch and len(depends_on or []) != 1:
@@ -438,6 +443,7 @@ TOOLS: tuple[Tool, ...] = (
         (
             Param("project", "string", "Имя зарегистрированного проекта.", required=True),
             Param("model", "string", "Имя модели из devlab_models.", required=True),
+            Param(protocol.FIELD_TITLE, "string", TITLE_DESCRIPTION),
             *TASK_PART_PARAMS,
             Param(
                 "base_branch",

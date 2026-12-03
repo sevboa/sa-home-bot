@@ -5,6 +5,11 @@ from typing import Any
 
 from sa_home_bot.devlab import protocol
 
+TITLE_PREFIX = "# "
+TITLE_DESCRIPTION = (
+    "Заголовок задачи, можно не указывать. Одна строка, хаб ставит её первой строкой task.md"
+    " как «# <title>» и показывает в devlab_list и devlab_status; входит в предел длины."
+)
 HEADINGS = {
     protocol.TASK_GOAL: "Цель",
     protocol.TASK_EXAMPLE: "Образец",
@@ -66,10 +71,27 @@ def goal_of(task: str) -> str:
     return task[len(head) :].split("\n\n## ", 1)[0].strip()
 
 
-def compose_task(item: Mapping[str, Any]) -> str:
+def title_reasons(title: Any) -> list[str]:
+    if not isinstance(title, str):
+        return ["title — строка"]
+    if "\n" in title.strip():
+        return ["title — одна строка"]
+    return []
+
+
+def title_of(task: str) -> str:
+    first = task.split("\n", 1)[0]
+    if not first.startswith(TITLE_PREFIX):
+        return ""
+    return first[len(TITLE_PREFIX) :].strip()
+
+
+def compose_task(item: Mapping[str, Any], title: str = "") -> str:
     sections = [
         f"## {HEADINGS[name]}\n{text}"
         for name in protocol.TASK_PARTS
         if (text := str(item.get(name) or "").strip())
     ]
+    if title.strip():
+        sections.insert(0, f"{TITLE_PREFIX}{title.strip()}")
     return "\n\n".join(sections) + "\n"
