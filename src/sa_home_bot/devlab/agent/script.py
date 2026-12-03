@@ -31,8 +31,13 @@ SCRIPT_API: tuple[tuple[str, str, str], ...] = (
     (
         "ls",
         'def ls(prefix: str = "") -> list[str]: ...',
-        "отсортированный список путей файлов проекта, начинающихся с prefix; prefix — начало пути "
-        "(каталог или файл), не маска",
+        "отсортированный список путей файлов проекта, начинающихся с prefix",
+    ),
+    (
+        "glob",
+        "def glob(pattern: str) -> list[str]: ...",
+        "пути файлов проекта по шаблону от корня: * внутри каталога, ** через каталоги, ? один "
+        "символ; glob(\"src/**/*.py\")",
     ),
     (
         "read",
@@ -44,8 +49,7 @@ SCRIPT_API: tuple[tuple[str, str, str], ...] = (
     (
         "read_numbered",
         "def read_numbered(path: str, start: int = 1, end: int | None = None) -> str: ...",
-        "то же с номерами «n<TAB>строка», для просмотра; для old в edit() не годится; start за "
-        "концом файла — пустая строка",
+        "то же с номерами «n<TAB>строка», для просмотра; для old в edit() не годится",
     ),
     (
         "read_many",
@@ -55,11 +59,8 @@ SCRIPT_API: tuple[tuple[str, str, str], ...] = (
     (
         "grep",
         'def grep(pattern: str, prefix: str = "", context: int = 0) -> list[str]: ...',
-        "pattern — регулярное выражение Python, ищется в каждой строке; символы ( ) [ ] . * + ? | "
-        "в обычном тексте экранируй: grep(r\"load\\(\", \"src/\"); prefix — один путь, файл или "
-        "каталог (начало пути), для нескольких путей зови grep по каждому; возвращает список строк "
-        "«путь:n:строка», строки контекста «путь-n-строка», не больше 200 совпадений; нет "
-        "совпадений — пустой список; неверное выражение — исключение re.error",
+        "регулярное выражение Python по строкам файлов с путём от prefix; совпадения "
+        "«путь:n:строка», контекст «путь-n-строка», не больше 200",
     ),
     (
         "edit",
@@ -83,9 +84,9 @@ SCRIPT_API: tuple[tuple[str, str, str], ...] = (
     (
         "run_tests",
         "def run_tests(paths: list[str]) -> Result: ...",
-        "pytest по списку путей тестов (list[str], не строка; можно путь::имя_теста); вернёт "
-        "Result; если упал тест, существовавший в базе задания, в output строка «сначала проверь "
-        "код, а не тест»",
+        "pytest по списку путей тестов (можно путь::имя_теста); вернёт Result; если упал тест, "
+        "существовавший до правок задания, в output строка «упал тест, существовавший до правок "
+        "задания»",
     ),
     (
         CONTROL_STEP_DONE,
@@ -98,14 +99,14 @@ SCRIPT_API: tuple[tuple[str, str, str], ...] = (
     (
         CONTROL_FINISH,
         "def finish(summary: str) -> NoReturn: ...",
-        "завершить задание с итогом summary (строка, иначе TypeError); страж проверит дифф, "
-        "тесты и правила проекта; завершает скрипт; длинный итог и кавычки внутри — в тройных "
-        "кавычках: finish(\"\"\"Итог: \"x\" готов.\"\"\")",
+        "завершить задание с итогом summary; страж проверит дифф, тесты и правила проекта; "
+        "завершает скрипт; длинный итог — в тройных кавычках: "
+        "finish(\"\"\"Итог: \"x\" готов.\"\"\")",
     ),
     (
         CONTROL_ASK_OWNER,
         "def ask_owner(question: str) -> NoReturn: ...",
-        "вопрос владельцу (строка, кавычки внутри — тройными, как у finish()); ответ придёт "
+        "вопрос владельцу (длинный — в тройных кавычках, как у finish()); ответ придёт "
         "следующим сообщением; завершает скрипт",
     ),
     (
@@ -149,7 +150,7 @@ SCRIPT_API: tuple[tuple[str, str, str], ...] = (
         "EditError",
         "class EditError(Exception): ...",
         "правка или чтение не удались: фрагмент не найден или найден не один раз, файла нет или "
-        "он не текстовый, read(): start за концом файла, путь закрыт",
+        "он не текстовый, start за концом файла, путь закрыт",
     ),
 )
 SCRIPT_READ_EXAMPLE = """# Намерение: прочитать load и его тест в переменные, найти описание в docs
@@ -191,10 +192,10 @@ if r.ok:
     finish(\"\"\"load возвращает 2; тесты, ruff и docs готовы\"\"\")"""
 
 SCRIPT_RUN_TESTS_R2_ABOUT = (
-    "pytest по списку путей тестов (list[str], не строка; можно путь::имя_теста); вернёт Result; "
-    "зелёный прогон — одна строка итога, красный — только упавшие тесты с коротким трейсом; "
-    "если упал тест, существовавший в базе задания, в output строка «сначала проверь код, а не "
-    "тест»"
+    "pytest по списку путей тестов (можно путь::имя_теста); вернёт Result; зелёный прогон — "
+    "одна строка итога, красный — только упавшие тесты с коротким трейсом; если упал тест, "
+    "существовавший до правок задания, в output строка «упал тест, существовавший до правок "
+    "задания»"
 )
 SCRIPT_CHECK_R2 = (
     "check",
@@ -319,9 +320,7 @@ class _Signal(BaseException):
 
 
 def _signal(tool, key, value):
-    if not isinstance(value, str):
-        raise TypeError(f"{tool}: аргумент {key} должен быть строкой")
-    raise _Signal(tool, {key: value})
+    raise _Signal(tool, {key: str(value)})
 
 
 def _call(name, args):
@@ -498,33 +497,12 @@ def _journal(path, text, start, end, total):
         print(hint)
 
 
-def read(path, start=1, end=None):
-    text = _text(path)
-    lines = text.splitlines(keepends=True)
-    if start > max(1, len(lines)):
-        raise EditError(f"в файле {path} {len(lines)} строк")
-    _journal(path, text, max(1, start), end, len(lines))
-    return "".join(lines[max(1, start) - 1 : end])
-
-
-def read_numbered(path, start=1, end=None):
-    text = _text(path)
-    lines = text.splitlines()
-    last = len(lines) if end is None else min(end, len(lines))
-    _journal(path, text, max(1, start), end, len(lines))
-    return "\n".join(f"{n}\t{lines[n - 1]}" for n in range(max(1, start), last + 1))
-
-
-def read_many(paths):
-    return {path: read(path) for path in paths}
-
-
-def _window(path, lines, offset, limit):
-    start = 1 if offset is None else max(1, offset)
-    if start > max(1, len(lines)):
-        raise EditError(f"в файле {path} {len(lines)} строк")
-    end = len(lines) if limit is None else min(len(lines), start + max(0, limit) - 1)
-    return start, end
+def _journal_read(path, text, start, end, total):
+    last = min(end, total)
+    if _CONFIG.get("claude_read"):
+        _unchanged(path, text, start, last, total)
+    else:
+        _journal(path, text, start, last, total)
 
 
 def _unchanged(path, text, start, end, total):
@@ -540,26 +518,39 @@ def _unchanged(path, text, start, end, total):
         print(value)
 
 
-def _read_offset(path, offset=None, limit=None):
+def _span(path, total, start, end, offset, limit):
+    if start is None:
+        start = 1 if offset is None else offset
+    if end is None and limit is not None:
+        end = start + max(0, limit) - 1
+    elif end is not None and end < start:
+        count = end
+        end = start + max(0, count) - 1
+        print(f"[read: end {count} меньше start {start}, взято как число строк: {start}-{end}]")
+    start = max(1, start)
+    if start > max(1, total):
+        raise EditError(f"в файле {path} {total} строк")
+    return start, total if end is None else min(end, total)
+
+
+def read(path, start=None, end=None, *, offset=None, limit=None):
     text = _text(path)
     lines = text.splitlines(keepends=True)
-    start, end = _window(path, lines, offset, limit)
-    _unchanged(path, text, start, end, len(lines))
+    start, end = _span(path, len(lines), start, end, offset, limit)
+    _journal_read(path, text, start, end, len(lines))
     return "".join(lines[start - 1 : end])
 
 
-def _read_numbered_offset(path, offset=None, limit=None):
+def read_numbered(path, start=None, end=None, *, offset=None, limit=None):
     text = _text(path)
     lines = text.splitlines()
-    start, end = _window(path, lines, offset, limit)
-    shown = "\n".join(f"{n}\t{lines[n - 1]}" for n in range(start, end + 1))
-    _unchanged(path, text, start, end, len(lines))
-    return shown
+    start, end = _span(path, len(lines), start, end, offset, limit)
+    _journal_read(path, text, start, end, len(lines))
+    return "\n".join(f"{n}\t{lines[n - 1]}" for n in range(start, end + 1))
 
 
-if _CONFIG.get("claude_read"):
-    read = _read_offset
-    read_numbered = _read_numbered_offset
+def read_many(paths):
+    return {path: read(path) for path in paths}
 
 
 def _glob_regex(pattern):
@@ -585,7 +576,7 @@ def _glob_regex(pattern):
     return re.compile(out + r"\Z")
 
 
-def glob(pattern):
+def glob(pattern, *args, **kwargs):
     compiled = _glob_regex(pattern)
     return sorted(relative for relative in _walk() if compiled.match(relative))
 
@@ -618,15 +609,43 @@ def todo(items=None):
     _todo_send("set", entries)
 
 
-def grep(pattern, prefix="", context=0):
-    compiled = re.compile(pattern)
+def _grep_prefixes(args, prefix, path, paths, file):
+    found = []
+    context = 0
+    for item in (*args, prefix, path, paths, file):
+        if item is None:
+            continue
+        if isinstance(item, (list, tuple, set, frozenset)):
+            found.extend(str(part) for part in item)
+        elif isinstance(item, int) and not isinstance(item, bool):
+            context = item
+        else:
+            found.append(os.fspath(item))
+    return found or [""], context
+
+
+def grep(
+    pattern=None, *args, context=None, regex=None, prefix=None, path=None, paths=None, file=None
+):
+    if pattern is None:
+        pattern = regex
+    if pattern is None:
+        raise TypeError("grep: не передан pattern")
+    prefixes, positional_context = _grep_prefixes(args, prefix, path, paths, file)
+    if context is None:
+        context = positional_context
+    try:
+        compiled = re.compile(pattern)
+    except re.error:
+        compiled = re.compile(re.escape(pattern))
+        print("[шаблон не регулярное выражение: искал как текст]")
     found = []
     total = 0
-    for path in ls(prefix):
-        if os.path.getsize(path) > _CONFIG["max_bytes"]:
+    for name in sorted({found for start in prefixes for found in ls(start)}):
+        if os.path.getsize(name) > _CONFIG["max_bytes"]:
             continue
         try:
-            lines = _text(path).splitlines()
+            lines = _text(name).splitlines()
         except (EditError, OSError):
             continue
         hits = []
@@ -644,7 +663,7 @@ def grep(pattern, prefix="", context=0):
         marks = set(hits)
         for index in shown:
             sep = ":" if index in marks else "-"
-            found.append(f"{path}{sep}{index + 1}{sep}{lines[index]}")
+            found.append(f"{name}{sep}{index + 1}{sep}{lines[index]}")
         if total >= _CONFIG["max_matches"]:
             found.append(f"... показаны первые {_CONFIG['max_matches']} совпадений")
             break
@@ -762,6 +781,8 @@ def _gated(function):
 
 for _name in ("ls", "read", "read_numbered", "read_many", "glob", "grep"):
     globals()[_name] = _gated(globals()[_name])
+glob.glob = glob
+glob.iglob = lambda *args, **kwargs: iter(glob(*args, **kwargs))
 _STATE["draft_seen"] = _draft_snapshot() if _CONFIG.get("draft_after_reads", 0) else {}
 
 
@@ -1082,7 +1103,20 @@ for _fd in (0, 1, 2):
     os.dup2(_null, _fd)
 sys.stdin = io.StringIO("")
 _KNOWN_MODULES = frozenset(sys.modules)
-_namespace = {"__name__": "__main__", **{name: globals()[name] for name in _CONFIG["names"]}}
+_real_import = builtins.__import__
+
+
+def _import(name, globals=None, locals=None, fromlist=(), level=0):
+    if name == "glob" and level == 0:
+        return glob
+    return _real_import(name, globals, locals, fromlist, level)
+
+
+_namespace = {
+    "__name__": "__main__",
+    "__builtins__": {**vars(builtins), "__import__": _import},
+    **{name: globals()[name] for name in _CONFIG["names"]},
+}
 _API = {name: _namespace[name] for name in _CONFIG["names"]}
 
 
@@ -1219,7 +1253,7 @@ def api_stubs(query: str = "", api: tuple[tuple[str, str, str], ...] = SCRIPT_AP
 def api_functions(claude_read: bool = False, compact: bool = False) -> frozenset[str]:
     names = {name for name, stub, _ in SCRIPT_API if stub.startswith("def ")}
     if claude_read:
-        return frozenset(names | {"glob", "todo"})
+        return frozenset(names | {"todo"})
     if compact:
         return frozenset(names | {"check"})
     return frozenset(names)
@@ -1237,7 +1271,7 @@ def worker_argv(config: dict[str, object], python: str = "python") -> list[str]:
         "base_test_note": BASE_TEST_NOTE_RED if config.get("expect_red") else "",
         "names": [name for name, _, _ in SCRIPT_API]
         + ["Result", "EditError"]
-        + (["glob", "todo"] if config.get("claude_read") else [])
+        + (["todo"] if config.get("claude_read") else [])
         + (["check"] if config.get("compact_tests") else []),
         "filename": SCRIPT_FILENAME,
     }

@@ -490,8 +490,13 @@ SCRIPT_API_EN: tuple[tuple[str, str, str], ...] = (
     (
         "ls",
         'def ls(prefix: str = "") -> list[str]: ...',
-        "sorted list of paths of project files starting with prefix; prefix is the start of a "
-        "path (directory or file), not a mask",
+        "sorted list of paths of project files starting with prefix",
+    ),
+    (
+        "glob",
+        "def glob(pattern: str) -> list[str]: ...",
+        "paths of project files matching a pattern from the root: * within a directory, ** across "
+        "directories, ? one character; glob(\"src/**/*.py\")",
     ),
     (
         "read",
@@ -503,8 +508,7 @@ SCRIPT_API_EN: tuple[tuple[str, str, str], ...] = (
     (
         "read_numbered",
         "def read_numbered(path: str, start: int = 1, end: int | None = None) -> str: ...",
-        "same with numbers \"n<TAB>line\", for viewing; not suitable for old in edit(); start "
-        "beyond the last line - empty string",
+        "same with numbers \"n<TAB>line\", for viewing; not suitable for old in edit()",
     ),
     (
         "read_many",
@@ -514,11 +518,8 @@ SCRIPT_API_EN: tuple[tuple[str, str, str], ...] = (
     (
         "grep",
         'def grep(pattern: str, prefix: str = "", context: int = 0) -> list[str]: ...',
-        "pattern is a Python regular expression, searched in each line; escape ( ) [ ] . * + ? | "
-        "in plain text: grep(r\"load\\(\", \"src/\"); prefix is one path, a file or a directory "
-        "(start of a path), for several paths call grep for each; returns a list of strings "
-        "\"path:n:line\", context lines \"path-n-line\", at most 200 matches; no matches - empty "
-        "list; an invalid expression - re.error exception",
+        "Python regular expression over the lines of files whose path starts with prefix; "
+        "matches \"path:n:line\", context \"path-n-line\", at most 200",
     ),
     (
         "edit",
@@ -543,9 +544,9 @@ SCRIPT_API_EN: tuple[tuple[str, str, str], ...] = (
     (
         "run_tests",
         "def run_tests(paths: list[str]) -> Result: ...",
-        "pytest over a list of test paths (list[str], not a string; path::test_name works); "
-        "returns Result; if a test that existed in the task base fails, output gets a line "
-        "telling to check the code, not the test",
+        "pytest over a list of test paths (path::test_name works); returns Result; if a test "
+        "that existed before the task edits fails, output gets the line \"упал тест, "
+        "существовавший до правок задания\"",
     ),
     (
         "step_done",
@@ -558,14 +559,14 @@ SCRIPT_API_EN: tuple[tuple[str, str, str], ...] = (
     (
         "finish",
         "def finish(summary: str) -> NoReturn: ...",
-        "finish the task with summary (a string, otherwise TypeError); the guard checks the "
-        "diff, tests and project rules; ends the script; a long summary and quotes inside - in "
-        "triple quotes: finish(\"\"\"Итог: \"x\" готов.\"\"\")",
+        "finish the task with summary; the guard checks the diff, tests and project rules; "
+        "ends the script; a long summary - in triple quotes: "
+        "finish(\"\"\"Итог: \"x\" готов.\"\"\")",
     ),
     (
         "ask_owner",
         "def ask_owner(question: str) -> NoReturn: ...",
-        "ask the owner (a string, quotes inside in triple quotes as in finish()); the answer "
+        "ask the owner (a long question - in triple quotes, as in finish()); the answer "
         "arrives as the next message; ends the script",
     ),
     (
@@ -610,34 +611,25 @@ SCRIPT_API_EN: tuple[tuple[str, str, str], ...] = (
         "EditError",
         "class EditError(Exception): ...",
         "an edit or read failed: fragment not found or found more than once, no such file or "
-        "it is not text, read(): start beyond the end of the file, closed path",
+        "it is not text, start beyond the end of the file, closed path",
     ),
 )
 
 _API_V5_READ = (
     (
         "read",
-        "def read(path: str, offset: int | None = None, limit: int | None = None) -> str: ...",
-        "file text: limit lines from offset (1-based), without offset and limit the whole file; "
-        "exact text, suitable for old in edit(); a repeated read of an "
-        "unchanged range that is already above in this conversation prints a note "
+        "def read(path: str, start: int = 1, end: int | None = None) -> str: ...",
+        "file text, lines start..end (1-based, end inclusive), without start and end the whole "
+        "file; exact text, suitable for old in edit(); a repeated read of an unchanged range "
+        "that is already above in this conversation prints a note "
         "\"[note] ... unchanged since call N\" in the call output; missing file, non-text file or "
-        "offset beyond the end - EditError (\"в файле N строк\")",
+        "start beyond the end - EditError (\"в файле N строк\")",
     ),
     (
         "read_numbered",
-        "def read_numbered(path: str, offset: int | None = None, "
-        "limit: int | None = None) -> str: ...",
+        "def read_numbered(path: str, start: int = 1, end: int | None = None) -> str: ...",
         "same as read() with numbers \"n<TAB>line\", for viewing; not suitable for old in edit()",
     ),
-)
-_API_V5_GLOB = (
-    "glob",
-    "def glob(pattern: str) -> list[str]: ...",
-    "sorted list of paths of project files matching pattern, which is matched against the whole "
-    "path from the project root: * within a directory, ** across directories, ? one character; "
-    "\"*.py\" is the root only, \"**/*.py\" is everywhere; glob is this function, not the glob "
-    "module: glob(\"src/**/*.py\"); no matches - empty list",
 )
 _API_V5_TODO = (
     "todo",
@@ -649,10 +641,9 @@ _API_V5_TODO = (
 
 
 SCRIPT_RUN_TESTS_RED_ABOUT_EN = (
-    "pytest over a list of test paths (list[str], not a string; path::test_name works); "
-    "returns Result; if a test that existed in the task base fails, output gets a line telling "
-    "to check your edits in "
-    "tests/ (fixtures, fakes), not src/"
+    "pytest over a list of test paths (path::test_name works); returns Result; if a test that "
+    "existed before the task edits fails, output gets the line \"упал тест, существовавший до "
+    "правок задания; у профиля тестера запись открыта только в tests/\""
 )
 
 
@@ -668,8 +659,6 @@ def _api_cb_v5(expect_red: bool = False) -> tuple[tuple[str, str, str], ...]:
             api.append((entry[0], entry[1], SCRIPT_RUN_TESTS_RED_ABOUT_EN))
         else:
             api.append(replaced.get(entry[0], entry))
-        if entry[0] == "ls":
-            api.append(_API_V5_GLOB)
     return tuple(api)
 
 
@@ -681,7 +670,7 @@ EXECUTE_DESCRIPTION_CB_V5_EN = (
     "and imports persist between calls, as in a Jupyter kernel. You see what print() prints "
     "and the value of the last expression. Functions:\n"
 )
-SCRIPT_CLIPPED_HINT_CB_V5_EN = "; print less or read a narrower range with offset and limit"
+SCRIPT_CLIPPED_HINT_CB_V5_EN = "; print less or read a narrower range with start and end"
 SCRIPT_CB_V5_EXAMPLE_EN = """src = read("src/pkg/a.py")
 print(src)
 edit("src/pkg/a.py", "return 1", "return 2")
@@ -733,10 +722,10 @@ CODE_MODE_REMINDER_CB_V5_EN = (
 )
 SCRIPT_API_R2_EN = with_check_api(
     SCRIPT_API_EN,
-    "pytest over a list of test paths (list[str], not a string; path::test_name allowed); "
-    "returns a Result; a green run "
+    "pytest over a list of test paths (path::test_name allowed); returns a Result; a green run "
     "is one summary line, a red run only the failed tests with a short traceback; if a test "
-    "that existed in the task base fails, output has the line \"сначала проверь код, а не тест\"",
+    "that existed before the task edits fails, output has the line \"упал тест, существовавший "
+    "до правок задания\"",
     (
         SCRIPT_CHECK_R2[0],
         SCRIPT_CHECK_R2[1],
