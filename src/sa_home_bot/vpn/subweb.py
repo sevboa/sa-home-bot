@@ -23,7 +23,7 @@ log = logging.getLogger(__name__)
 
 RELOAD_EVERY_S = 600.0
 DEFAULT_TLS_DIR = Path("~/.config/sa-home-bot/sub-tls")
-DEFAULT_RULES_DIR = Path("./data/vpn-rules")
+DEFAULT_RULES_DIR = Path("~/.config/sa-home-bot/vpn-rules")
 AWG2_KEY_SUFFIX = "AmneziaWG (версия 2)"
 
 Resolver = Callable[[str], Awaitable[sub.Subscription | None]]
@@ -98,7 +98,10 @@ class SubscriptionWeb:
         self._cfg = cfg
         self._resolve = resolve
         self._issue_awg = issue_awg
-        self._rules_dir = Path(rules_dir).expanduser() if rules_dir else DEFAULT_RULES_DIR
+        if rules_dir:
+            self._rules_dir = Path(rules_dir).expanduser()
+        else:
+            self._rules_dir = DEFAULT_RULES_DIR.expanduser()
         self._nonces: dict[str, tuple[float, str, str]] = {}
         self._awg_last: dict[tuple[str, str], float] = {}
         self._awg_by_token: dict[str, list[float]] = {}
