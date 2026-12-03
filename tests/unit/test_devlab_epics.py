@@ -309,6 +309,22 @@ async def test_finished_epic_cannot_be_resumed_or_stopped(store):
             await action(view["id"])
 
 
+async def test_rerun_of_done_task_merges_new_result_into_epic_branch(store):
+    view = await submit(store, plan(1))
+    job = await claim(store)
+    first = await executor_finishes(store, job.id, name="one.txt")
+    assert (await store.epics.view(CLIENT, view["id"]))["status"] == S.EPIC_DONE
+    await store.queue.post_from_client(CLIENT, job.id, S.MSG_RESUME, {}, observe=False)
+    again = await claim(store)
+    assert again.id == job.id
+    second = await executor_finishes(store, job.id, name="two.txt", parent=first)
+    head = await git(store, "rev-parse", S.HEADS_REF_PREFIX + view["branch"])
+    assert head == second
+    now = await store.epics.view(CLIENT, view["id"])
+    assert now["status"] == S.EPIC_DONE
+    assert now["tasks"][0]["commit"] == second
+
+
 async def test_active_summaries_and_task_totals(store):
     view = await submit(store, plan(3))
     job = await claim(store)

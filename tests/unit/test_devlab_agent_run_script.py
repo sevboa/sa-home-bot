@@ -475,6 +475,32 @@ async def test_api_function_called_as_tool_runs_through_execute(project):
     await box._sandbox.session_close()
 
 
+@pytest.mark.parametrize("name", ['read("src/a.py")', " read('src/a.py') "])
+async def test_call_expression_as_tool_name_runs_through_execute(project, name):
+    box = toolbox(project)
+    assert box.knows(name)
+    outcome = await box.call(name, {})
+    assert outcome.text == f"{SCRIPT_TOOL_NOTE.format(name=name.strip())}\nvalue = 1"
+    await box._sandbox.session_close()
+
+
+@pytest.mark.parametrize("name", ['read("src/a.py"', 'nope("x")', 'read("a") + read("b")'])
+async def test_unparsable_or_foreign_call_expression_stays_unknown(project, name):
+    box = toolbox(project)
+    assert not box.knows(name)
+    with pytest.raises(ToolError, match="нет; есть"):
+        await box.call(name, {})
+
+
+async def test_script_write_to_locked_path_states_how_it_opens(project):
+    box = toolbox(project, locked_paths=("src/a.py",))
+    outcome = await box.call(TOOL_EXECUTE, {"code": 'write("src/a.py", "x")'})
+    assert "тест-файл тестера, запись закрыта" in outcome.text
+    assert "в unlock" in outcome.text
+    assert (project / "src" / "a.py").read_text() == "value = 1\n"
+    await box._sandbox.session_close()
+
+
 async def test_edit_called_as_tool_mutates(project):
     box = toolbox(project)
     note = SCRIPT_TOOL_NOTE.format(name="edit")
@@ -505,11 +531,11 @@ async def test_failing_api_function_as_tool_reports_the_error(project):
 
 
 async def test_unknown_tool_name_in_code_mode_still_fails(project):
-    with pytest.raises(ToolError, match="неизвестный инструмент"):
+    with pytest.raises(ToolError, match="нет; есть"):
         await toolbox(project).call("нет-такого", {})
 
 
 async def test_api_name_outside_code_mode_is_still_unknown(project):
     box = ToolBox(LocalSandbox(project), AgentSpec())
-    with pytest.raises(ToolError, match="неизвестный инструмент"):
+    with pytest.raises(ToolError, match="нет; есть"):
         await box.call("read", {"path": "src/a.py"})

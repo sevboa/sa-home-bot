@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import re
@@ -57,8 +58,8 @@ from sa_home_bot.devlab.agent.spec import AgentSpec
 from sa_home_bot.utils.code_comments import comment_findings
 
 LOCKED_PATH_TEXT = (
-    "путь {path}: файл тестера, запись отклонена; правка доступна только через ответ "
-    "владельца (ask_owner)"
+    "путь {path} — тест-файл тестера, запись закрыта; её открывает отвечающий, когда "
+    "возвращает задание с этим путём в unlock"
 )
 TOOL_LIST_FILES = "list_files"
 TOOL_READ_FILE = "read_file"
@@ -79,11 +80,8 @@ SCRIPT_ONLY_TEXT = (
     f"функции API перечисляет {TOOL_SEARCH}"
 )
 SEARCH_EMPTY = 'функций с таким словом нет; search("") покажет все'
-UNKNOWN_TOOL_TEXT = "неизвестный инструмент {name!r}; инструменты: {names}"
-UNKNOWN_TOOL_EXAMPLE = (
-    f"; код запускается инструментом {TOOL_EXECUTE} с аргументом code — строкой Python, "
-    'например print(read("src/app.py"))'
-)
+UNKNOWN_TOOL_TEXT = "инструмента {name!r} нет; есть: {names}"
+UNKNOWN_TOOL_EXAMPLE = f"; код идёт строкой Python в аргументе code инструмента {TOOL_EXECUTE}"
 
 LIST_MAX_ENTRIES = 200
 READ_MIN_LINES = 200
@@ -428,7 +426,25 @@ class ToolBox:
     def knows(self, name: str) -> bool:
         if self._spec.code_mode and (name in self._script_names or name in PLAIN_TOOLS):
             return True
+        if self._spec.code_mode and self._call_expression(name) is not None:
+            return True
         return name in self._handlers
+
+    def _call_expression(self, name: str) -> str | None:
+        if "(" not in name:
+            return None
+        try:
+            tree = ast.parse(name.strip(), mode="eval")
+        except (SyntaxError, ValueError):
+            return None
+        call = tree.body
+        if not (
+            isinstance(call, ast.Call)
+            and isinstance(call.func, ast.Name)
+            and call.func.id in self._script_names
+        ):
+            return None
+        return name.strip()
 
     def unknown_text(self, name: str) -> str:
         names = ", ".join(definition["function"]["name"] for definition in self.definitions)
@@ -445,6 +461,9 @@ class ToolBox:
         self._step_gate = step_gate
         if self._spec.code_mode and name in self._script_names:
             return await self._as_script(name, args)
+        expression = self._call_expression(name) if self._spec.code_mode and not args else None
+        if expression is not None:
+            return await self._as_script_expression(expression)
         if self._spec.code_mode and name in PLAIN_TOOLS:
             raise ToolError(SCRIPT_ONLY_TEXT)
         handler = self._handlers.get(name)
@@ -582,6 +601,11 @@ class ToolBox:
         code = f"print({name}(**{args!r}))"
         outcome = await self._execute({"code": code})
         note = SCRIPT_TOOL_NOTE.format(name=name)
+        return replace(outcome, text=f"{note}\n{outcome.text}")
+
+    async def _as_script_expression(self, expression: str) -> ToolOutcome:
+        outcome = await self._execute({"code": f"print({expression})"})
+        note = SCRIPT_TOOL_NOTE.format(name=expression)
         return replace(outcome, text=f"{note}\n{outcome.text}")
 
     async def _search(self, args: dict[str, Any]) -> str:

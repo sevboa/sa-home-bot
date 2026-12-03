@@ -67,7 +67,7 @@ JSON-RPC 2.0 через POST, ответ `application/json` (без SSE и бе�
 | `devlab_inbox` | `since`, `limit` | сообщения к клиенту с курсором `cursor` |
 | `devlab_ack` | `upto` | помечает прочитанным |
 | `devlab_answer` | `id`, `text` | ответ на `question` (waiting_owner → running) |
-| `devlab_resume` | `id`, `text`, `model` | в очередь, с замечаниями и/или другой моделью (с `warnings`) |
+| `devlab_resume` | `id`, `text`, `model`, `unlock` | в очередь, с замечаниями и/или другой моделью (с `warnings`) |
 | `devlab_stop` | `id` | остановка |
 | `devlab_release` | `id` | `release`: только для waiting_owner |
 | `devlab_review` | `id`, `verdict`, `issues`, `fix_commit`, `tests` | записать оценку задания (Этап Р20.2, 2026-11-20) |

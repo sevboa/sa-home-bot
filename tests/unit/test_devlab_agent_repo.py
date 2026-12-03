@@ -156,6 +156,27 @@ async def test_resume_continues_from_hub_wip_tip(env):
     assert "- шаг 1" in await show(env, sha, "%B")
 
 
+async def test_resume_after_finish_starts_from_previous_agent_result(env):
+    base_sha = await env.push(BASE_BRANCH, BASE_FILES)
+    first = make_repo(env, "w1")
+    await first.open()
+    (first.workdir / "a.txt").write_bytes(b"round one\n")
+    (first.workdir / "b.txt").write_bytes(b"kept\n")
+    done = await first.finish("круг 1")
+    assert done
+    assert await hub_branch(env, WIP_BRANCH) is None
+
+    second = make_repo(env, "w2")
+    assert await second.open() == done
+    assert (second.workdir / "a.txt").read_bytes() == b"round one\n"
+    assert (second.workdir / "b.txt").read_bytes() == b"kept\n"
+    (second.workdir / "d.txt").write_bytes(b"round two\n")
+    final = await second.finish("круг 2")
+    assert final and final != done
+    assert (await show(env, final, "%P")).strip() == base_sha
+    assert await tracked_files(env, final) == ["a.txt", "b.txt", "d.txt"]
+
+
 async def test_resume_keeps_local_unpushed_work(env):
     await env.push(BASE_BRANCH, BASE_FILES)
     repo = make_repo(env, interval=FAR)

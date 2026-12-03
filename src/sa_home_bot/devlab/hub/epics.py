@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import secrets
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
@@ -33,6 +34,8 @@ from sa_home_bot.devlab.hub.queue import (
 )
 from sa_home_bot.devlab.hub.task_parts import compose_task, part_reasons
 from sa_home_bot.utils.clock import utc_now
+
+log = logging.getLogger(__name__)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS epics (
@@ -451,7 +454,7 @@ class HubEpics:
 
     async def sync(self, job_id: str) -> None:
         cur = await self._db.conn.execute(
-            "SELECT epic_id, job_id, architect_job_id FROM epic_tasks"
+            "SELECT epic_id, idx, job_id, architect_job_id FROM epic_tasks"
             " WHERE job_id = ? OR architect_job_id = ?",
             (job_id, job_id),
         )
@@ -460,7 +463,36 @@ class HubEpics:
             return
         trigger = None if row["job_id"] == job_id else row["architect_job_id"]
         async with self._lock:
+            if trigger is None and await self._remerge(row["epic_id"], row["idx"], job_id):
+                return
             await self._advance(row["epic_id"], trigger)
+
+    async def _remerge(self, epic_id: str, idx: int, job_id: str) -> bool:
+        epic = await self._load(epic_id)
+        if epic.status == protocol.EPIC_STOPPED:
+            return False
+        task = next(t for t in await self._tasks(epic_id) if t.idx == idx)
+        if task.outcome != OUTCOME_DONE:
+            return False
+        job = await self._queue.get_job(job_id)
+        if job.status != protocol.STATUS_DONE:
+            return True
+        try:
+            sha = await repos.merge_branch(
+                self._git_root,
+                epic.project,
+                epic.branch,
+                protocol.AGENT_BRANCH_PREFIX + job.id,
+                f"epic {epic.id}: задача {task.idx} ({task.title}), повтор задания {job.id}",
+            )
+        except HubError as exc:
+            log.warning("эпик %s: итог повторного круга %s не слит: %s", epic.id, job.id, exc)
+            return True
+        if sha != task.commit:
+            await self._update_task(
+                epic.id, task.idx, commit_sha=sha, marked=utc_now().isoformat()
+            )
+        return True
 
     async def resume_all(self) -> None:
         cur = await self._db.conn.execute(

@@ -383,8 +383,10 @@ async def test_locked_path_rejects_write_but_allows_read(tmp_path):
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests/test_a.py").write_text("ok\n")
     box = ToolBox(LocalSandbox(tmp_path), AgentSpec(locked_paths=("tests/test_a.py",)))
-    with pytest.raises(ToolError, match="файл тестера"):
+    with pytest.raises(ToolError, match="тест-файл тестера, запись закрыта") as raised:
         await box.call(TOOL_WRITE_FILE, {"path": "tests/test_a.py", "content": "x"})
+    assert "в unlock" in str(raised.value)
+    assert "ask_owner" not in str(raised.value)
     outcome = await box.call(TOOL_READ_FILE, {"path": "tests/test_a.py"})
     assert "ok" in outcome.text
     await box.call(TOOL_WRITE_FILE, {"path": "tests/test_b.py", "content": "x"})

@@ -107,7 +107,7 @@
 - `params.epic_locked`: все paths задач профиля `tester`, стоящих раньше текущей (минус paths самой
   текущей). Для задачи профиля `tester` список пуст: свои файлы тестер править может.
   Исполнитель кладёт список в `AgentSpec.locked_paths`; `ToolBox._check_writable` и скрипт Code Mode
-  (`_CONFIG["locked"]`) отвечают «файл тестера, не меняй; не согласен — ask_owner». Чтение открыто.
+  (`_CONFIG["locked"]`) отвечают «тест-файл тестера, запись закрыта; её открывает отвечающий, когда возвращает задание с этим путём в unlock» (с 2026-12-03). Чтение открыто.
 
 ## Тестер до кода и архитектор (Б4, 2026-11-24)
 - Флаг профиля `expect_red` (`DevlabProfileConfig` → `AgentSpec.expect_red`). Для задания с ним
@@ -253,3 +253,13 @@
 дописывает его `HubEpics._enqueue` только для профиля `tester`. Разработчики (профили `executor-code`,
 `docs`, `architect`, `reviewer`) блок не получают. Тест: `test_tester_task_text_carries_neighbors_block`,
 `test_non_tester_task_text_has_no_neighbors_block`.
+
+## Повторные круги и unlock (2026-12-03)
+- Повторный done задания эпика сливается в ветку эпика. Причина потери (задача 2 эпика rhhfmv, задание drqbhf): первый done слил
+  f8586ca и закрыл эпик; задание вернули `devlab_resume` дважды, но `HubEpics._advance` на завершённом эпике и на задаче с
+  outcome `done` выходит сразу, поэтому итоги кругов 2 и 3 остались в `agent/drqbhf`. Теперь `sync` для задачи с outcome
+  `done` зовёт `_remerge`: слияние `agent/<id>` в ветку эпика (идемпотентно), `commit_sha` обновляется; статус эпика не
+  меняется. Конфликт слияния пишется в лог, эпик не переводится в ожидание. Тест: `test_rerun_of_done_task_merges_new_result_into_epic_branch`.
+- `devlab_resume` принимает `unlock` (список путей): хаб убирает их из `params.epic_locked` этого задания (`MSG_RESUME` в
+  `HubQueue`, поле `PAYLOAD_UNLOCK`), следующий круг может их править. Не список строк — отказ. Тест:
+  `test_resume_unlock_removes_paths_from_epic_locked`. Ответ владельца (`devlab_answer`) ничего не открывает (живой случай 5z3m6t).

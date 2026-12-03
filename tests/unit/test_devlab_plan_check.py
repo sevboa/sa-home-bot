@@ -5,7 +5,7 @@ import pytest
 from sa_home_bot.devlab.agent.guard import FinishGuard
 from sa_home_bot.devlab.agent.sandbox import LocalSandbox
 from sa_home_bot.devlab.agent.spec import AgentSpec
-from sa_home_bot.devlab.hub.task_parts import LEGACY_TASK_HINT, LONG_TASK_HINT
+from sa_home_bot.devlab.hub.task_parts import LEGACY_TASK_HINT, LONG_TASK_COUNTED
 from sa_home_bot.devlab.protocol import TASK_LONG_CHARS
 
 PLAN = "plans/epic.json"
@@ -51,8 +51,8 @@ async def test_long_task_rejected_with_reason(tmp_path):
     plan[0]["goal"] = "я" * TASK_LONG_CHARS
     failures = await make_guard(tmp_path, plan).verify()
     assert len(failures) == 1
-    assert f"> {TASK_LONG_CHARS}" in failures[0]
-    assert failures[0].endswith(LONG_TASK_HINT)
+    assert f"предел {TASK_LONG_CHARS}" in failures[0]
+    assert failures[0].endswith(LONG_TASK_COUNTED)
 
 
 @pytest.mark.parametrize(

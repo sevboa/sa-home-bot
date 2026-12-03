@@ -43,8 +43,8 @@ def tool_results(model):
 @pytest.mark.parametrize(
     ("code_mode", "known", "expected"),
     [
-        (False, (TOOL_LIST_FILES, {"prefix": "src/"}), ["инструменты:", TOOL_LIST_FILES]),
-        (True, (TOOL_EXECUTE, {"code": "print(1)"}), [TOOL_EXECUTE, "аргументом code"]),
+        (False, (TOOL_LIST_FILES, {"prefix": "src/"}), ["есть:", TOOL_LIST_FILES]),
+        (True, (TOOL_EXECUTE, {"code": "print(1)"}), [TOOL_EXECUTE, "в аргументе code"]),
     ],
 )
 async def test_unknown_tool_gets_hint_and_is_not_a_repeat(tmp_path, code_mode, known, expected):
@@ -58,7 +58,7 @@ async def test_unknown_tool_gets_hint_and_is_not_a_repeat(tmp_path, code_mode, k
     assert result.status is AgentStatus.FINISHED
     first, second = tool_results(model)[:2]
     assert first == second
-    assert first.startswith("ошибка: неизвестный инструмент 'execute(code'")
+    assert first.startswith("ошибка: инструмента 'execute(code' нет")
     assert all(part in first for part in expected)
     assert "уже делал" not in second
 
