@@ -31,29 +31,35 @@ SCRIPT_API: tuple[tuple[str, str, str], ...] = (
     (
         "ls",
         'def ls(prefix: str = "") -> list[str]: ...',
-        "пути файлов проекта, начинающиеся с prefix",
+        "отсортированный список путей файлов проекта, начинающихся с prefix; prefix — начало пути "
+        "(каталог или файл), не маска",
     ),
     (
         "read",
         "def read(path: str, start: int = 1, end: int | None = None) -> str: ...",
-        "текст файла, строки start..end (с 1, end включительно); годится для old в edit(); "
-        "нет файла или start за концом файла — EditError («в файле N строк»)",
+        "текст файла, строки start..end (с 1, end включительно), без start и end — весь файл; "
+        "точный текст, годится для old в edit(); нет файла, файл не текстовый или start за "
+        "концом файла — EditError («в файле N строк»)",
     ),
     (
         "read_numbered",
         "def read_numbered(path: str, start: int = 1, end: int | None = None) -> str: ...",
-        "то же с номерами «n<TAB>строка», для просмотра; для old в edit() не годится",
+        "то же с номерами «n<TAB>строка», для просмотра; для old в edit() не годится; start за "
+        "концом файла — пустая строка",
     ),
     (
         "read_many",
         "def read_many(paths: list[str]) -> dict[str, str]: ...",
-        "словарь путь → текст файла, как read()",
+        "словарь путь → текст файла целиком, как read(); нет файла — EditError",
     ),
     (
         "grep",
         'def grep(pattern: str, prefix: str = "", context: int = 0) -> list[str]: ...',
-        "регулярное выражение по файлам с префиксом пути prefix (файл или каталог): "
-        "совпадения «путь:n:строка», строки контекста «путь-n-строка»",
+        "pattern — регулярное выражение Python, ищется в каждой строке; символы ( ) [ ] . * + ? | "
+        "в обычном тексте экранируй: grep(r\"load\\(\", \"src/\"); prefix — один путь, файл или "
+        "каталог (начало пути), для нескольких путей зови grep по каждому; возвращает список строк "
+        "«путь:n:строка», строки контекста «путь-n-строка», не больше 200 совпадений; нет "
+        "совпадений — пустой список; неверное выражение — исключение re.error",
     ),
     (
         "edit",
@@ -71,13 +77,15 @@ SCRIPT_API: tuple[tuple[str, str, str], ...] = (
     (
         "run",
         "def run(command: str) -> Result: ...",
-        "разрешённая команда без оболочки (pytest…, ruff…); вернёт Result",
+        "разрешённая команда строкой без оболочки: без |, &&, > и подстановок (pytest…, ruff…); "
+        "вернёт Result; недопустимая команда — Result с кодом 126, исключения нет",
     ),
     (
         "run_tests",
         "def run_tests(paths: list[str]) -> Result: ...",
-        "pytest по списку путей тестов (можно путь::имя_теста); вернёт Result; если упал тест, "
-        "существовавший в базе задания, в output строка «сначала проверь код, а не тест»",
+        "pytest по списку путей тестов (list[str], не строка; можно путь::имя_теста); вернёт "
+        "Result; если упал тест, существовавший в базе задания, в output строка «сначала проверь "
+        "код, а не тест»",
     ),
     (
         CONTROL_STEP_DONE,
@@ -90,13 +98,15 @@ SCRIPT_API: tuple[tuple[str, str, str], ...] = (
     (
         CONTROL_FINISH,
         "def finish(summary: str) -> NoReturn: ...",
-        "завершить задание с итогом summary; страж проверит дифф, тесты и правила проекта; "
-        "завершает скрипт",
+        "завершить задание с итогом summary (строка, иначе TypeError); страж проверит дифф, "
+        "тесты и правила проекта; завершает скрипт; длинный итог и кавычки внутри — в тройных "
+        "кавычках: finish(\"\"\"Итог: \"x\" готов.\"\"\")",
     ),
     (
         CONTROL_ASK_OWNER,
         "def ask_owner(question: str) -> NoReturn: ...",
-        "вопрос владельцу; ответ придёт следующим сообщением; завершает скрипт",
+        "вопрос владельцу (строка, кавычки внутри — тройными, как у finish()); ответ придёт "
+        "следующим сообщением; завершает скрипт",
     ),
     (
         "diff",
@@ -138,8 +148,8 @@ SCRIPT_API: tuple[tuple[str, str, str], ...] = (
     (
         "EditError",
         "class EditError(Exception): ...",
-        "правка или чтение не удались: фрагмент не найден или найден не один раз, файла нет, "
-        "start за концом файла, путь закрыт",
+        "правка или чтение не удались: фрагмент не найден или найден не один раз, файла нет или "
+        "он не текстовый, read(): start за концом файла, путь закрыт",
     ),
 )
 SCRIPT_READ_EXAMPLE = """# Намерение: прочитать load и его тест в переменные, найти описание в docs
@@ -147,7 +157,7 @@ src = read("src/pkg/a.py", 40, 90)
 test = read("tests/test_a.py")
 print(src)
 print(test)
-print("\\n".join(grep(r"load", "docs/pkg.md")))"""
+print("\\n".join(grep(r"load\\(", "docs/pkg.md")))"""
 SCRIPT_MARKUP_EXAMPLE = """# Намерение: прочитать load по оглавлению (a.py L40-90), вывод в заметку
 src = read("src/pkg/a.py", 40, 90)
 signature = next(r for r in src.splitlines() if r.startswith("def load"))
@@ -178,12 +188,13 @@ write("docs/pkg.md", read("docs/pkg.md") + "\\n- 2026-11-22: load возвращ
 r = run("ruff check src/pkg/a.py tests/test_a.py")
 print(r)
 if r.ok:
-    finish("load возвращает 2; тесты, ruff и docs готовы")"""
+    finish(\"\"\"load возвращает 2; тесты, ruff и docs готовы\"\"\")"""
 
 SCRIPT_RUN_TESTS_R2_ABOUT = (
-    "pytest по списку путей тестов (можно путь::имя_теста); вернёт Result; зелёный прогон — одна "
-    "строка итога, красный — только упавшие тесты с коротким трейсом; если упал тест, "
-    "существовавший в базе задания, в output строка «сначала проверь код, а не тест»"
+    "pytest по списку путей тестов (list[str], не строка; можно путь::имя_теста); вернёт Result; "
+    "зелёный прогон — одна строка итога, красный — только упавшие тесты с коротким трейсом; "
+    "если упал тест, существовавший в базе задания, в output строка «сначала проверь код, а не "
+    "тест»"
 )
 SCRIPT_CHECK_R2 = (
     "check",
@@ -214,7 +225,7 @@ files = read_many(["src/pkg/a.py", "tests/test_a.py", "docs/pkg.md"])
 for path, text in files.items():
     print(f"=== {path} ===")
     print(text)
-print("\\n".join(grep(r"load", "src/pkg", context=2)))"""
+print("\\n".join(grep(r"load\\(", "src/pkg", context=2)))"""
 SCRIPT_R2_EDIT_EXAMPLE = """# Намерение: тест, правка load, docs, проверка и finish одним вызовом
 src, test = files["src/pkg/a.py"], files["tests/test_a.py"]
 old_test = next(r for r in test.splitlines(keepends=True) if "load() == 1" in r)
@@ -225,7 +236,7 @@ write("docs/pkg.md", files["docs/pkg.md"] + "\\n- 2026-11-23: load возвра�
 r = check(["tests/test_a.py"])
 print(r)
 if r.ok:
-    finish("load возвращает 2; тесты, ruff и стражи зелёные")"""
+    finish(\"\"\"load возвращает 2; тесты, ruff и стражи зелёные\"\"\")"""
 
 PROLOGUE = r'''import ast
 import builtins

@@ -11,7 +11,7 @@ src = read("src/pkg/a.py", 40, 90)
 test = read("tests/test_a.py")
 print(src)
 print(test)
-print("\\n".join(grep(r"load", "docs/pkg.md")))"""
+print("\\n".join(grep(r"load\\(", "docs/pkg.md")))"""
 SCRIPT_MARKUP_EXAMPLE_EN = """# Intent: read load by the contents (L40-90), conclusion to a note
 src = read("src/pkg/a.py", 40, 90)
 signature = next(r for r in src.splitlines() if r.startswith("def load"))
@@ -42,7 +42,7 @@ write("docs/pkg.md", read("docs/pkg.md") + "\\n- 2026-11-22: load возвращ
 r = run("ruff check src/pkg/a.py tests/test_a.py")
 print(r)
 if r.ok:
-    finish("load возвращает 2; тесты, ruff и docs готовы")"""
+    finish(\"\"\"load возвращает 2; тесты, ruff и docs готовы\"\"\")"""
 
 _CODE_MODE_HEAD_EN = (
     "# Role\n"
@@ -146,8 +146,8 @@ _CODE_MODE_MARKUP_EN = (
     "At the start of the task, in the notes block, you have the Table of contents of the task "
     "files (what is where, line ranges), the Plan (steps with marks) and Read (what you have "
     "already read); the host maintains them.\n"
-    "- Read only the range you need from the table of contents: read(path, a, b), not the whole "
-    "file and not piece after piece.\n"
+    "- Read only the range you need from the table of contents: read(path, start, end), not "
+    "the whole file and not piece after piece.\n"
     "- Right after reading, write a conclusion with a reference to note(): "
     "note(\"host.py:177-312 read_host_sync: metric order ...; reference full: 27 metrics\"). "
     "Notes survive folding and restarts; when full, compress via notes_set(\"...\"); "
@@ -327,7 +327,7 @@ files = read_many(["src/pkg/a.py", "tests/test_a.py", "docs/pkg.md"])
 for path, text in files.items():
     print(f"=== {path} ===")
     print(text)
-print("\\n".join(grep(r"load", "src/pkg", context=2)))"""
+print("\\n".join(grep(r"load\\(", "src/pkg", context=2)))"""
 SCRIPT_R2_EDIT_EXAMPLE_EN = """# Intent: test, load fix, docs, check and finish in one call
 src, test = files["src/pkg/a.py"], files["tests/test_a.py"]
 old_test = next(r for r in test.splitlines(keepends=True) if "load() == 1" in r)
@@ -338,7 +338,7 @@ write("docs/pkg.md", files["docs/pkg.md"] + "\\n- 2026-11-23: load возвра�
 r = check(["tests/test_a.py"])
 print(r)
 if r.ok:
-    finish("load возвращает 2; тесты, ruff и стражи зелёные")"""
+    finish(\"\"\"load возвращает 2; тесты, ruff и стражи зелёные\"\"\")"""
 _CODE_MODE_COST_R2_EN = (
     "Requests to the model are limited per day: every execute call spends the daily quota. "
     "Thinking and tokens are free. The goal is as few calls per task as possible, usually "
@@ -490,29 +490,35 @@ SCRIPT_API_EN: tuple[tuple[str, str, str], ...] = (
     (
         "ls",
         'def ls(prefix: str = "") -> list[str]: ...',
-        "paths of project files starting with prefix",
+        "sorted list of paths of project files starting with prefix; prefix is the start of a "
+        "path (directory or file), not a mask",
     ),
     (
         "read",
         "def read(path: str, start: int = 1, end: int | None = None) -> str: ...",
-        "file text, lines start..end (1-based, end inclusive); suitable for old in edit(); "
-        "missing file or start beyond the last line - EditError (\"в файле N строк\")",
+        "file text, lines start..end (1-based, end inclusive), without start and end the whole "
+        "file; exact text, suitable for old in edit(); missing file, non-text file or start "
+        "beyond the last line - EditError (\"в файле N строк\")",
     ),
     (
         "read_numbered",
         "def read_numbered(path: str, start: int = 1, end: int | None = None) -> str: ...",
-        "same with numbers \"n<TAB>line\", for viewing; not suitable for old in edit()",
+        "same with numbers \"n<TAB>line\", for viewing; not suitable for old in edit(); start "
+        "beyond the last line - empty string",
     ),
     (
         "read_many",
         "def read_many(paths: list[str]) -> dict[str, str]: ...",
-        "dict path -> file text, as read()",
+        "dict path -> whole file text, as read(); missing file - EditError",
     ),
     (
         "grep",
         'def grep(pattern: str, prefix: str = "", context: int = 0) -> list[str]: ...',
-        "regular expression over files whose path starts with prefix (file or directory): "
-        "matches \"path:n:line\", context lines \"path-n-line\"",
+        "pattern is a Python regular expression, searched in each line; escape ( ) [ ] . * + ? | "
+        "in plain text: grep(r\"load\\(\", \"src/\"); prefix is one path, a file or a directory "
+        "(start of a path), for several paths call grep for each; returns a list of strings "
+        "\"path:n:line\", context lines \"path-n-line\", at most 200 matches; no matches - empty "
+        "list; an invalid expression - re.error exception",
     ),
     (
         "edit",
@@ -530,14 +536,16 @@ SCRIPT_API_EN: tuple[tuple[str, str, str], ...] = (
     (
         "run",
         "def run(command: str) -> Result: ...",
-        "an allowed command without a shell (pytest..., ruff...); returns Result",
+        "an allowed command as a string without a shell: no |, &&, > or substitutions "
+        "(pytest..., ruff...); returns Result; a disallowed command - Result with code 126, no "
+        "exception",
     ),
     (
         "run_tests",
         "def run_tests(paths: list[str]) -> Result: ...",
-        "pytest over a list of test paths (path::test_name works); returns Result; if a test "
-        "that existed in the task base fails, output gets a line telling to check the code, "
-        "not the test",
+        "pytest over a list of test paths (list[str], not a string; path::test_name works); "
+        "returns Result; if a test that existed in the task base fails, output gets a line "
+        "telling to check the code, not the test",
     ),
     (
         "step_done",
@@ -550,13 +558,15 @@ SCRIPT_API_EN: tuple[tuple[str, str, str], ...] = (
     (
         "finish",
         "def finish(summary: str) -> NoReturn: ...",
-        "finish the task with summary; the guard checks the diff, tests and project rules; "
-        "ends the script",
+        "finish the task with summary (a string, otherwise TypeError); the guard checks the "
+        "diff, tests and project rules; ends the script; a long summary and quotes inside - in "
+        "triple quotes: finish(\"\"\"Итог: \"x\" готов.\"\"\")",
     ),
     (
         "ask_owner",
         "def ask_owner(question: str) -> NoReturn: ...",
-        "ask the owner; the answer arrives as the next message; ends the script",
+        "ask the owner (a string, quotes inside in triple quotes as in finish()); the answer "
+        "arrives as the next message; ends the script",
     ),
     (
         "diff",
@@ -599,8 +609,8 @@ SCRIPT_API_EN: tuple[tuple[str, str, str], ...] = (
     (
         "EditError",
         "class EditError(Exception): ...",
-        "an edit or read failed: fragment not found or found more than once, no such file, "
-        "start beyond the end of the file, closed path",
+        "an edit or read failed: fragment not found or found more than once, no such file or "
+        "it is not text, read(): start beyond the end of the file, closed path",
     ),
 )
 
@@ -608,11 +618,11 @@ _API_V5_READ = (
     (
         "read",
         "def read(path: str, offset: int | None = None, limit: int | None = None) -> str: ...",
-        "file text; offset is the first line (1-based), limit is how many lines; without them "
-        "the whole file; exact text, suitable for old in edit(); a repeated read of an "
+        "file text: limit lines from offset (1-based), without offset and limit the whole file; "
+        "exact text, suitable for old in edit(); a repeated read of an "
         "unchanged range that is already above in this conversation prints a note "
-        "\"[note] ... unchanged since call N\" in the call output; missing file or offset "
-        "beyond the end - EditError",
+        "\"[note] ... unchanged since call N\" in the call output; missing file, non-text file or "
+        "offset beyond the end - EditError (\"в файле N строк\")",
     ),
     (
         "read_numbered",
@@ -624,8 +634,10 @@ _API_V5_READ = (
 _API_V5_GLOB = (
     "glob",
     "def glob(pattern: str) -> list[str]: ...",
-    "paths of project files matching a pattern: * within a directory, ** across directories, "
-    "? one character; glob is this function, not the glob module: glob(\"src/**/*.py\")",
+    "sorted list of paths of project files matching pattern, which is matched against the whole "
+    "path from the project root: * within a directory, ** across directories, ? one character; "
+    "\"*.py\" is the root only, \"**/*.py\" is everywhere; glob is this function, not the glob "
+    "module: glob(\"src/**/*.py\"); no matches - empty list",
 )
 _API_V5_TODO = (
     "todo",
@@ -637,8 +649,9 @@ _API_V5_TODO = (
 
 
 SCRIPT_RUN_TESTS_RED_ABOUT_EN = (
-    "pytest over a list of test paths (path::test_name works); returns Result; if a test "
-    "that existed in the task base fails, output gets a line telling to check your edits in "
+    "pytest over a list of test paths (list[str], not a string; path::test_name works); "
+    "returns Result; if a test that existed in the task base fails, output gets a line telling "
+    "to check your edits in "
     "tests/ (fixtures, fakes), not src/"
 )
 
@@ -720,7 +733,8 @@ CODE_MODE_REMINDER_CB_V5_EN = (
 )
 SCRIPT_API_R2_EN = with_check_api(
     SCRIPT_API_EN,
-    "pytest over a list of test paths (path::test_name allowed); returns a Result; a green run "
+    "pytest over a list of test paths (list[str], not a string; path::test_name allowed); "
+    "returns a Result; a green run "
     "is one summary line, a red run only the failed tests with a short traceback; if a test "
     "that existed in the task base fails, output has the line \"сначала проверь код, а не тест\"",
     (

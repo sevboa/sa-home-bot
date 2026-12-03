@@ -245,7 +245,7 @@ def test_code_mode_intro_names_script_and_control_calls(intro):
     assert 'step_done("3: docs/pkg.md дополнен")' not in intro
     assert "закрывает все шаги задания" in intro
     assert "необязательная промежуточная проверка" in intro
-    assert 'finish("load возвращает 2; тесты, ruff и docs готовы")' in intro
+    assert 'finish("""load возвращает 2; тесты, ruff и docs готовы""")' in intro
     assert "список — в описании execute" in intro
 
 
