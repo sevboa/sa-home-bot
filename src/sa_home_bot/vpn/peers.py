@@ -33,12 +33,19 @@ from sa_home_bot.vpn.service_common import (
     _reality_email,
     log,
 )
+from sa_home_bot.vpn.subweb import public_host as sub_public_host
 
 STATUS_RETIRING = "retiring"
 RETIRE_AFTER = timedelta(days=3)
 
 
 class PeersMixin:
+    def _ruleset_base(self) -> str:
+        cfg = self._cfg
+        if getattr(cfg, "sub_port", 0) <= 0:
+            return ""
+        return f"https://{sub_public_host(cfg)}:{cfg.sub_port}"
+
     async def _server_public_key(self) -> str:
         if self._server_pubkey is None:
             self._server_pubkey = await self._backend.server_public_key()
@@ -316,7 +323,9 @@ class PeersMixin:
         assert self._reality_cfg is not None
         alt = self._reality_alt_params()
         params = alt if alt is not None and chat_id != PROBE_CHAT_ID else self._reality_params()
-        config_text = render_singbox_config(params, client_uuid)
+        config_text = render_singbox_config(
+            params, client_uuid, ruleset_base_url=self._ruleset_base()
+        )
         flag = country_flag(self._cfg.location)
         profile_label = f"{flag} {device_label}" if flag else device_label
         share_url = render_vless_url(params, client_uuid, profile_label)

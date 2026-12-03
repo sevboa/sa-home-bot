@@ -376,6 +376,7 @@ def render_body(sub: Subscription, fmt: str) -> tuple[str, str]:
             [(e.name, e.params, e.uuid) for e in sub.entries],
             endpoints=[e.singbox_endpoint() for e in sub.awg_entries],
             default_outbound=xhttp.name if xhttp else None,
+            ruleset_base_url=next((n.base for n in sub.nodes if n.local), ""),
         )
         return text, "application/json; charset=utf-8"
     lines = [e.url for e in sub.entries]

@@ -48,7 +48,7 @@ def test_with_private_block_covers_every_client_inbound():
     assert vpn_server.xray_blocks_private(config)
     rules = config["routing"]["rules"]
     assert rules[0]["inboundTag"] == ["api-in"]
-    for rule in rules[1:3]:
+    for rule in rules[1:5]:
         assert rule["outboundTag"] == "block"
         assert sorted(rule["inboundTag"]) == ["reality-alt", "reality-in", "reality-xhttp"]
     assert config["routing"]["domainStrategy"] == "IPIfNonMatch"
