@@ -15,5 +15,20 @@
 ## Запуск служб
 `vpn_check/app.py` — минимальная реактивная служба без БД и планировщика, со своим ServiceLink к локальной ноде для пуша `report_check`. Служба может быть развёрнута на нескольких нодах (jeeves, alfred…), единственного NODE_ID нет (`[vpn].check_nodes`). Бэкап снапшота БД напарнику (39.0.8(c)) выключен без `[backup].partner`; после изменения БД снапшот уходит вне очереди.
 
+## Наборы правил маршрутизации (2026-12-02)
+Нода качает исходы наборов сама (`vpn/ru_rules.py`, релиз `latest` из `itdoginfo/allow-domains`) при
+старте subweb и по расписанию (раз в `[vpn].sub_update_interval_h`), по одному за раз; последняя копия
+каждого набора хранится на диске (`./data/vpn-rules/<tag>.srs`) и отдаётся клиенту, когда GitHub
+недоступен, в том числе после рестарта ноды. Клиент качает наборы только с сервера подписки ноды.
+
+## Набор `ru-cidr`: ручное обновление файла данных (2026-12-02)
+`src/sa_home_bot/reality/ru_cidrs.txt` ведётся вручную. Источник — файл `delegated-ripencc-latest`
+(RIPE NCC, `https://ftp.ripe.net/ripe/delegated-ripencc-latest`, формат delegated-файла:
+`registry|start|value|type|date|country-code`). Обновление: скачать файл, оставить строки `ipv4` с
+`country-code` = `RU`, для каждой вычислить подсеть из начала (`start`) и размера (`value` — степень
+двойки, CIDR = start/маска по value), выписать по одной подсети на строку (сортировка по адресу),
+записать в файл. Файл входит в package-data (`pyproject.toml`), отдаётся подпиской как
+`/rules/ru-cidr.json`; после правки перезапускается нода, чтобы раздача подхватила файл.
+
 ## Экран «Гости VPN»
 2026-11-21: `handle_admin_screen` опрашивает `fanout_usage` только гостей видимой страницы (`GUEST_PAGE_SIZE` = 8) и параллельно через `asyncio.gather`; срез и сортировка — в одной функции `vpn_admin_view.visible_guests`, её же использует `build_guests_view`. Сначала `clamp_offset`, потом опрос.

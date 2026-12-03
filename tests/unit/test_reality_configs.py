@@ -13,7 +13,7 @@ from sa_home_bot.reality.client_config import (
     render_vless_url,
 )
 from sa_home_bot.reality.probe_client_config import render_probe_client_config
-from sa_home_bot.reality.routing import DIRECT_SUFFIXES, RULESET_URLS
+from sa_home_bot.reality.routing import DIRECT_SUFFIXES, RULESET_PATHS
 
 PARAMS = RealityParams(
     endpoint_host="203.0.113.7",
@@ -23,6 +23,7 @@ PARAMS = RealityParams(
     sni="www.google.com",
 )
 UUID = "11111111-2222-3333-4444-555555555555"
+BASE = "https://sub.example.com:9443"
 
 
 def _config(**kw) -> dict:
@@ -53,21 +54,20 @@ def test_proxy_outbound_carries_reality_and_flow() -> None:
     assert proxy["tls"]["utls"]["fingerprint"] == "chrome"
 
 
-def test_route_rules_order_direct_manual_before_blocked_before_inside() -> None:
+def test_route_rules_order_direct_manual_then_tld() -> None:
     rules = _config()["route"]["rules"]
     order: dict[str, int] = {}
     for i, rule in enumerate(rules):
         for tag in _rule_set_tags(rule):
             order.setdefault(tag, i)
-    assert order["ru-direct-manual"] < order["ru-blocked"] < order["ru-inside"]
+    assert order["ru-direct-manual"] < order["ru-tld"]
 
 
 def test_route_rule_actions_match_intent() -> None:
     rules = _config()["route"]["rules"]
     by_tag = {tag: rule for rule in rules for tag in _rule_set_tags(rule)}
     assert by_tag["ru-direct-manual"]["outbound"] == "direct"
-    assert by_tag["ru-blocked"]["outbound"] == "proxy"
-    assert by_tag["ru-inside"]["outbound"] == "direct"
+    assert by_tag["ru-tld"]["outbound"] == "direct"
     assert rules[0].get("action") == "sniff"
     assert any(r.get("action") == "hijack-dns" for r in rules[:3])
     assert any(r.get("ip_is_private") for r in rules)
@@ -77,20 +77,29 @@ def test_final_is_proxy_so_new_blocks_are_covered() -> None:
     assert _config()["route"]["final"] == "proxy"
 
 
-def test_remote_rule_sets_are_binary_srs_from_itdoginfo() -> None:
-    rule_sets = {rs["tag"]: rs for rs in _config()["route"]["rule_set"]}
-    for tag in ("ru-blocked", "ru-inside"):
-        assert rule_sets[tag]["type"] == "remote"
-        assert rule_sets[tag]["format"] == "binary"
-        assert rule_sets[tag]["url"] == RULESET_URLS[tag]
-        assert rule_sets[tag]["download_detour"] == "direct"
+def test_remote_rule_sets_from_subscription_server() -> None:
+    assert "github.com" not in render_singbox_config(PARAMS, UUID, ruleset_base_url=BASE)
+    rule_sets = {rs["tag"]: rs for rs in _config(ruleset_base_url=BASE)["route"]["rule_set"]}
+    for tag in ("ru-blocked", "ru-inside", "ru-cidr"):
+        rs = rule_sets[tag]
+        assert rs["type"] == "remote"
+        assert rs["url"] == BASE + RULESET_PATHS[tag]
+        assert rs["download_detour"] == "direct"
+    assert rule_sets["ru-cidr"]["format"] == "json"
     inline = rule_sets["ru-direct-manual"]
     assert inline["type"] == "inline"
     assert inline["rules"][0]["domain_suffix"] == list(DIRECT_SUFFIXES)
 
 
+def test_inline_rules_only_without_subscription_server() -> None:
+    rule_sets = {rs["tag"]: rs for rs in _config()["route"]["rule_set"]}
+    assert set(rule_sets) == {"ru-direct-manual", "ru-tld"}
+    assert rule_sets["ru-tld"]["type"] == "inline"
+    assert rule_sets["ru-tld"]["rules"][0]["domain_suffix"] == ["ru", "xn--p1ai", "su"]
+
+
 def test_dns_blocked_via_tunnel_rest_direct() -> None:
-    dns = _config()["dns"]
+    dns = _config(ruleset_base_url=BASE)["dns"]
     tags = {s["tag"]: s for s in dns["servers"]}
     assert tags["proxy-dns"]["detour"] == "proxy"
     assert tags["direct-dns"]["detour"] == "direct"
@@ -106,10 +115,11 @@ def test_dns_blocked_via_tunnel_rest_direct() -> None:
 
 
 def test_all_proxy_drops_split_rules() -> None:
-    cfg = _config(all_proxy=True)
+    cfg = _config(all_proxy=True, ruleset_base_url=BASE)
     tags = {tag for rule in cfg["route"]["rules"] for tag in _rule_set_tags(rule)}
     assert "ru-blocked" not in tags
     assert "ru-inside" not in tags
+    assert "ru-tld" not in tags
     assert "ru-direct-manual" in tags
     rs_tags = {rs["tag"] for rs in cfg["route"]["rule_set"]}
     assert rs_tags == {"ru-direct-manual"}

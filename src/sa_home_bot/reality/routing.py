@@ -1,15 +1,13 @@
 from __future__ import annotations
 
-RULESET_URLS: dict[str, str] = {
-    "ru-blocked": (
-        "https://github.com/itdoginfo/allow-domains/releases/latest/download/russia_inside.srs"
-    ),
-    "ru-inside": (
-        "https://github.com/itdoginfo/allow-domains/releases/latest/download/russia_outside.srs"
-    ),
+RULESET_PATHS: dict[str, str] = {
+    "ru-blocked": "/rules/ru-blocked.srs",
+    "ru-inside": "/rules/ru-inside.srs",
+    "ru-cidr": "/rules/ru-cidr.json",
 }
 
 RULESET_UPDATE_INTERVAL = "24h"
+TLD_SUFFIXES: list[str] = ["ru", "xn--p1ai", "su"]
 
 DIRECT_SUFFIXES: tuple[str, ...] = (
     "gosuslugi.ru",

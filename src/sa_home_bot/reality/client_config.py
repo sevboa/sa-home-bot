@@ -7,8 +7,9 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from sa_home_bot.reality.routing import (
     DIRECT_SUFFIXES,
+    RULESET_PATHS,
     RULESET_UPDATE_INTERVAL,
-    RULESET_URLS,
+    TLD_SUFFIXES,
 )
 from sa_home_bot.vpn.protocol import (
     PROBE_TRANSPORT_AWG_ALT,
@@ -19,6 +20,8 @@ from sa_home_bot.vpn.protocol import (
 _TAG_DIRECT_MANUAL = "ru-direct-manual"
 _TAG_BLOCKED = "ru-blocked"
 _TAG_INSIDE = "ru-inside"
+_TAG_TLD = "ru-tld"
+_TAG_CIDR = "ru-cidr"
 
 DEFAULT_FLOW = "xtls-rprx-vision"
 CLIENT_FINGERPRINT = "chrome"
@@ -101,12 +104,13 @@ def probe_entry_name(transport: str, sni: str | None = None) -> str:
     return f"{kind} {domain}" if domain else kind
 
 
-def _remote_ruleset(tag: str) -> dict:
+def _remote_ruleset(tag: str, base: str) -> dict:
+    path = RULESET_PATHS[tag]
     return {
         "type": "remote",
         "tag": tag,
-        "format": "binary",
-        "url": RULESET_URLS[tag],
+        "format": "json" if path.endswith(".json") else "binary",
+        "url": base + path,
         "download_detour": "direct",
         "update_interval": RULESET_UPDATE_INTERVAL,
     }
@@ -120,7 +124,21 @@ def _inline_direct_ruleset() -> dict:
     }
 
 
-def _singbox_config(params: RealityParams, client_uuid: str, *, all_proxy: bool) -> dict:
+def _inline_tld_ruleset() -> dict:
+    return {
+        "type": "inline",
+        "tag": _TAG_TLD,
+        "rules": [{"domain_suffix": list(TLD_SUFFIXES)}],
+    }
+
+
+def _singbox_config(
+    params: RealityParams,
+    client_uuid: str,
+    *,
+    all_proxy: bool,
+    ruleset_base_url: str = "",
+) -> dict:
     proxy_out = {
         "type": "vless",
         "tag": "proxy",
@@ -151,13 +169,18 @@ def _singbox_config(params: RealityParams, client_uuid: str, *, all_proxy: bool)
 
     rule_sets: list[dict] = [_inline_direct_ruleset()]
     if not all_proxy:
-        rule_sets.append(_remote_ruleset(_TAG_BLOCKED))
-        rule_sets.append(_remote_ruleset(_TAG_INSIDE))
+        rule_sets.append(_inline_tld_ruleset())
+        if ruleset_base_url:
+            rule_sets.append(_remote_ruleset(_TAG_CIDR, ruleset_base_url))
+            rule_sets.append(_remote_ruleset(_TAG_BLOCKED, ruleset_base_url))
+            rule_sets.append(_remote_ruleset(_TAG_INSIDE, ruleset_base_url))
 
     dns_rules: list[dict] = [{"rule_set": [_TAG_DIRECT_MANUAL], "server": "direct-dns"}]
     if not all_proxy:
-        dns_rules.insert(0, {"rule_set": [_TAG_BLOCKED], "server": "proxy-dns"})
-        dns_rules.append({"rule_set": [_TAG_INSIDE], "server": "direct-dns"})
+        dns_rules.append({"rule_set": [_TAG_TLD], "server": "direct-dns"})
+        if ruleset_base_url:
+            dns_rules.append({"rule_set": [_TAG_BLOCKED], "server": "proxy-dns"})
+            dns_rules.append({"rule_set": [_TAG_INSIDE], "server": "direct-dns"})
     dns_final = "proxy-dns" if all_proxy else "direct-dns"
 
     route_rules: list[dict] = [
@@ -167,8 +190,11 @@ def _singbox_config(params: RealityParams, client_uuid: str, *, all_proxy: bool)
         {"rule_set": [_TAG_DIRECT_MANUAL], "outbound": "direct"},
     ]
     if not all_proxy:
-        route_rules.append({"rule_set": [_TAG_BLOCKED], "outbound": "proxy"})
-        route_rules.append({"rule_set": [_TAG_INSIDE], "outbound": "direct"})
+        route_rules.append({"rule_set": [_TAG_TLD], "outbound": "direct"})
+        if ruleset_base_url:
+            route_rules.append({"rule_set": [_TAG_CIDR], "outbound": "direct"})
+            route_rules.append({"rule_set": [_TAG_BLOCKED], "outbound": "proxy"})
+            route_rules.append({"rule_set": [_TAG_INSIDE], "outbound": "direct"})
 
     config = {
         "log": {"level": "warn", "timestamp": True},
@@ -225,8 +251,13 @@ def render_singbox_config(
     client_uuid: str,
     *,
     all_proxy: bool = False,
+    ruleset_base_url: str = "",
 ) -> str:
-    return _dump_singbox(_singbox_config(params, client_uuid, all_proxy=all_proxy))
+    return _dump_singbox(
+        _singbox_config(
+            params, client_uuid, all_proxy=all_proxy, ruleset_base_url=ruleset_base_url
+        )
+    )
 
 
 def render_vless_url(params: RealityParams, client_uuid: str, label: str) -> str:
@@ -297,11 +328,14 @@ def render_singbox_multi(
     all_proxy: bool = False,
     endpoints: list[dict] | None = None,
     default_outbound: str | None = None,
+    ruleset_base_url: str = "",
 ) -> str:
     if not servers:
         raise ValueError("нужна хотя бы одна страна")
     _first_name, first_params, first_uuid = servers[0]
-    config = _singbox_config(first_params, first_uuid, all_proxy=all_proxy)
+    config = _singbox_config(
+        first_params, first_uuid, all_proxy=all_proxy, ruleset_base_url=ruleset_base_url
+    )
     outbounds: list[dict] = []
     for name, params, client_uuid in servers:
         single = _singbox_config(params, client_uuid, all_proxy=all_proxy)

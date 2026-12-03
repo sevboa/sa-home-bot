@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 from aiohttp import web
 
 from sa_home_bot.config import VpnConfig
-from sa_home_bot.vpn import amnezia_key, awg_conf, qr
+from sa_home_bot.vpn import amnezia_key, awg_conf, qr, ru_rules
 from sa_home_bot.vpn import protocol as vpn_protocol
 from sa_home_bot.vpn import subscription as sub
 
@@ -23,6 +23,7 @@ log = logging.getLogger(__name__)
 
 RELOAD_EVERY_S = 600.0
 DEFAULT_TLS_DIR = Path("~/.config/sa-home-bot/sub-tls")
+DEFAULT_RULES_DIR = Path("~/.config/sa-home-bot/vpn-rules")
 AWG2_KEY_SUFFIX = "AmneziaWG (версия 2)"
 
 Resolver = Callable[[str], Awaitable[sub.Subscription | None]]
@@ -88,11 +89,19 @@ async def _hardening(request: web.Request, handler) -> web.StreamResponse:
 
 class SubscriptionWeb:
     def __init__(
-        self, cfg: VpnConfig, resolve: Resolver, issue_awg: AwgIssuer | None = None
+        self,
+        cfg: VpnConfig,
+        resolve: Resolver,
+        issue_awg: AwgIssuer | None = None,
+        rules_dir: str | None = None,
     ) -> None:
         self._cfg = cfg
         self._resolve = resolve
         self._issue_awg = issue_awg
+        if rules_dir:
+            self._rules_dir = Path(rules_dir).expanduser()
+        else:
+            self._rules_dir = DEFAULT_RULES_DIR.expanduser()
         self._nonces: dict[str, tuple[float, str, str]] = {}
         self._awg_last: dict[tuple[str, str], float] = {}
         self._awg_by_token: dict[str, list[float]] = {}
@@ -101,6 +110,7 @@ class SubscriptionWeb:
         self._ctx: ssl.SSLContext | None = None
         self._mtimes: tuple[float, float] | None = None
         self._reload_task: asyncio.Task | None = None
+        self._rules_task: asyncio.Task | None = None
         self.tls = False
         self.error: str | None = None
         self._sem = asyncio.Semaphore(8)
@@ -148,6 +158,8 @@ class SubscriptionWeb:
         app.router.add_get("/s/{token}/" + sub.BRIDGE_HIDDIFY, self._hiddify_bridge)
         app.router.add_get("/s/{token}/" + sub.BRIDGE_AMNEZIA, self._amnezia_bridge)
         app.router.add_get("/sub/{token}", self._sub)
+        app.router.add_get("/rules/{tag}.srs", self._rule_srs)
+        app.router.add_get("/rules/{tag}.json", self._rule_json)
         return app
 
     async def start(self) -> bool:
@@ -156,6 +168,7 @@ class SubscriptionWeb:
         await self._listen()
         if self._runner is not None:
             self._reload_task = asyncio.create_task(self._reload_loop(), name="vpn-sub-tls-reload")
+            self._rules_task = asyncio.create_task(self._rules_loop(), name="vpn-sub-rules")
         return self._runner is not None
 
     async def _listen(self) -> None:
@@ -185,7 +198,24 @@ class SubscriptionWeb:
             "vpn: подписка Hiddify слушает %s (%s)", self.base_url, "https" if self.tls else "http"
         )
 
+    async def _rules_loop(self) -> None:
+        try:
+            await ru_rules.refresh_saved(self._rules_dir)
+        except Exception:
+            log.exception("vpn: наборы правил не скачаны при старте")
+        while True:
+            await asyncio.sleep(self._cfg.sub_update_interval_h * 3600)
+            try:
+                await ru_rules.refresh_saved(self._rules_dir)
+            except Exception:
+                log.exception("vpn: наборы правил не обновились по расписанию")
+
+
     async def stop(self) -> None:
+        if self._rules_task is not None:
+            self._rules_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._rules_task
         if self._reload_task is not None:
             self._reload_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -454,6 +484,25 @@ class SubscriptionWeb:
                 ),
                 "nonce": nxt,
             }
+        )
+
+    async def _rule_srs(self, request: web.Request) -> web.Response:
+        tag = request.match_info["tag"]
+        if tag not in ru_rules.SRS_TAGS:
+            return _not_found()
+        data = await ru_rules.serve_rule_set(self._rules_dir, tag)
+        if data is None:
+            return _not_found()
+        return _Response(body=data, headers={"content-type": "application/octet-stream"})
+
+    async def _rule_json(self, request: web.Request) -> web.Response:
+        tag = request.match_info["tag"]
+        if tag != ru_rules.CIDR_TAG:
+            return _not_found()
+        return _Response(
+            text=json.dumps(ru_rules.cidr_rules(), ensure_ascii=False),
+            content_type="application/json",
+            charset="utf-8",
         )
 
     async def _sub(self, request: web.Request) -> web.Response:
