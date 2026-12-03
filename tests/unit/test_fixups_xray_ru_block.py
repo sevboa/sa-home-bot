@@ -37,7 +37,7 @@ def _settings():
     return s
 
 
-CLIENT_TAGS = ["reality-in", "reality-alt", "reality-xhttp"]
+CLIENT_TAGS = ["reality-alt", "reality-in", "reality-xhttp"]
 CIDR_PATH = Path(sa_home_bot.reality.__file__).parent / "ru_cidrs.txt"
 RU_CIDRS = CIDR_PATH.read_text().splitlines()
 RU_DOMAINS = {f"domain:{s}" for s in TLD_SUFFIXES} | {f"domain:{s}" for s in DIRECT_SUFFIXES}
