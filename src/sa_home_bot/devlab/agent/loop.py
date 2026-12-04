@@ -265,9 +265,8 @@ def _output_shown(seg: Segment, entry: tuple[str, str]) -> bool:
     return call_id is None
 
 
-def _near_key(name: str, args: dict[str, Any]) -> str | None:
-    code = args.get("code")
-    if name != TOOL_EXECUTE or not isinstance(code, str):
+def _near_key(code: str | None) -> str | None:
+    if code is None:
         return None
     return SPACES.sub(" ", NUMBERS.sub(NUMBER_PLACEHOLDER, code)).strip()
 
@@ -642,7 +641,7 @@ class AgentLoop:
         return repeats, entry
 
     def _count_near(self, call: ToolCall, args: dict[str, Any], seg: Segment) -> bool:
-        near = _near_key(call.name, args)
+        near = _near_key(self._tools.script_code(call.name, args))
         if near is None or seg.tree_fingerprint is None:
             seg.near_entry, seg.near_count = None, 0
             return False
