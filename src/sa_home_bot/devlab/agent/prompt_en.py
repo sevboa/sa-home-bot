@@ -51,10 +51,12 @@ _CODE_MODE_HEAD_EN = (
     "docs and rules are in Russian; write docs/ entries and the finish() summary in Russian.\n"
     "\n"
     "## Tools\n"
-    "- execute(code) runs Python code in the project root. The API functions (listed in the "
-    "execute description) are already defined; do not import them.\n"
-    "- search(query) prints API signatures matching a word; the full list is already in the "
-    "execute description.\n"
+    "You have two tools: `execute` and `search`. To act, call the tool `execute` and put "
+    "Python code in its `code` argument; it runs in the project root. Inside that code the API "
+    "functions (listed in the execute description) are already defined; do not import them. "
+    "They are Python functions, not tools, so call them only inside the code.\n"
+    "The tool `search` takes a word in `query` and prints the API signatures matching it; the "
+    "full list is already in the execute description.\n"
     "\n"
     "## Cost of a call\n"
     "Every execute call is a full round trip: you re-read the whole conversation and write a "
@@ -425,9 +427,10 @@ CODE_MODE_INTRO_R3 = (
     "Russian: write docs/ entries and the finish() summary in Russian.\n"
     "\n"
     "## How you work\n"
-    "You act through execute(code): Python in the project root, with read, write, "
-    "edit, grep, run, run_tests, finish and the other listed functions already "
-    "defined. One process for the whole task: variables persist between calls. You "
+    "You act through the tool `execute`: you put Python in its `code` argument and it runs "
+    "in the project root. read, write, edit, grep, run, run_tests, finish and the other "
+    "listed functions are already defined inside that code; they are Python functions, not "
+    "tools. One process for the whole task: variables persist between calls. You "
     "see what the script printed (long output is cut). Processes only via run() "
     "and run_tests().\n"
     "\n"
@@ -468,13 +471,14 @@ GLM_SETTING_TITLE_EN = "## Setting"
 RULES_TITLE_EN = "Project rules (mandatory):"
 EN = "en"
 SEARCH_DESCRIPTION_EN = (
-    "API function signatures available inside execute code: those with query in the name or "
-    "description; an empty query lists all functions."
+    "Signatures of the Python functions available inside the code of the tool execute: those "
+    "with query in the name or description; an empty query lists all functions."
 )
 SEARCH_QUERY_EN = "A word from a function name or description; empty string lists all functions"
 EXECUTE_DESCRIPTION_EN = (
     "Runs Python code in the project root (src is in sys.path, project packages import). "
-    "The functions below are already defined; do not import them. The code runs immediately, in "
+    "The functions below are already defined; do not import them; they are Python functions, not "
+    "tools, so call them only inside the code. The code runs immediately, in "
     "order, like plain Python. You see print() output and the value of the last expression, as "
     f"in Jupyter; up to {SCRIPT_OUTPUT_CHARS} chars (the beginning). One process per task: "
     "variables, imports and functions persist between calls, as in Jupyter; keep what you read "
@@ -519,7 +523,8 @@ SCRIPT_API_EN: tuple[tuple[str, str, str], ...] = (
         "grep",
         'def grep(pattern: str, prefix: str = "", context: int = 0) -> list[str]: ...',
         "Python regular expression over the lines of files whose path starts with prefix; "
-        "matches \"path:n:line\", context \"path-n-line\", at most 200",
+        "returns a list of strings \"path:n:line\" (context \"path-n-line\"), at most 200; "
+        "there is no shell, so slice in Python: grep(...)[:40], not | head",
     ),
     (
         "edit",
@@ -666,7 +671,8 @@ SCRIPT_API_CB_V5_EN = _api_cb_v5()
 SCRIPT_API_CB_V5_RED_EN = _api_cb_v5(True)
 EXECUTE_DESCRIPTION_CB_V5_EN = (
     "Runs Python in the project root (src is in sys.path, project packages import). The "
-    "functions below are already defined; do not import them. One process per task: variables "
+    "functions below are already defined; do not import them; they are Python functions, not "
+    "tools, so call them only inside the code. One process per task: variables "
     "and imports persist between calls, as in a Jupyter kernel. You see what print() prints "
     "and the value of the last expression. Functions:\n"
 )
@@ -689,12 +695,13 @@ CODE_MODE_INTRO_CB_V5_EN = (
     "are in Russian: write docs/ entries and the finish() summary in Russian.\n"
     "\n"
     "## How you work\n"
-    "You act through execute(code), which runs Python in the project root. The functions "
-    "listed in its description (read, write, edit, grep, glob, ls, todo, note, run, run_tests, "
-    "finish and others) are already defined. One process lives for the whole task: variables "
-    "and imports persist between calls. What you see is what the script printed. search(query) "
-    "lists the functions matching a word. Several steps fit in one call when you do not need to "
-    "see an intermediate result.\n"
+    "You act through the tool `execute`: you put Python in its `code` argument and it runs in "
+    "the project root. The functions listed in its description (read, write, edit, grep, glob, "
+    "ls, todo, note, run, run_tests, finish and others) are already defined inside that code; "
+    "they are Python functions, not tools. One process lives for the whole task: variables "
+    "and imports persist between calls. What you see is what the script printed. The tool "
+    "`search` takes a word in `query` and lists the matching functions. Several steps fit in "
+    "one call when you do not need to see an intermediate result.\n"
     "A repeated read of an unchanged range that is already above in this conversation prints a "
     "note \"[note] ... unchanged since call N\" in the call output: use the text above or your "
     "variables.\n"

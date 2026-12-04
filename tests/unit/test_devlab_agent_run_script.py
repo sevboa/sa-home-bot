@@ -11,6 +11,7 @@ from sa_home_bot.devlab.agent.script import PROCESS_FORBIDDEN, SCRIPT_FAILED_HEA
 from sa_home_bot.devlab.agent.spec import AgentSpec
 from sa_home_bot.devlab.agent.tools import (
     DIFF_EMPTY,
+    SCRIPT_EXECUTE_NOTE,
     SCRIPT_ONLY_TEXT,
     SCRIPT_STATE_RESET,
     SCRIPT_TOOL_NOTE,
@@ -127,9 +128,7 @@ async def test_long_output_keeps_head_and_failure_keeps_tail(project):
     outcome = await box.call(TOOL_EXECUTE, {"code": "print('начало' + 'x' * 30000)"})
     assert outcome.text.startswith("начало")
     assert "обрезано: показано начало" in outcome.text
-    failed = await box.call(
-        TOOL_EXECUTE, {"code": "print('x' * 30000)\nraise ValueError('конец')"}
-    )
+    failed = await box.call(TOOL_EXECUTE, {"code": "print('x' * 30000)\nraise ValueError('конец')"})
     assert failed.text.startswith(SCRIPT_FAILED_HEAD)
     assert "ValueError: конец" in failed.text
     assert "exec(compile" not in failed.text
@@ -227,9 +226,7 @@ async def test_finish_closes_unclosed_steps_of_the_task(tmp_path):
 
 
 async def test_finish_without_step_done_closes_every_step(tmp_path):
-    result, _, steps = await execute_loop(
-        tmp_path, EDIT_APP + 'finish("итог")', task=STEPS_TASK
-    )
+    result, _, steps = await execute_loop(tmp_path, EDIT_APP + 'finish("итог")', task=STEPS_TASK)
     assert result.status is AgentStatus.FINISHED
     assert [s.split(":")[0] for s in steps] == ["1", "2", "3"]
 
@@ -458,7 +455,6 @@ async def test_edit_rejects_new_comment_but_ignores_old_ones(ruled_project):
     assert "value = 1" in outcome.text
 
 
-
 async def test_assigning_api_name_is_restored_with_note(project):
     box = toolbox(project)
     first = await box.call(TOOL_EXECUTE, {"code": "read = 5\ncount = 3"})
@@ -484,6 +480,36 @@ async def test_call_expression_as_tool_name_runs_through_execute(project, name):
     await box._sandbox.session_close()
 
 
+@pytest.mark.parametrize(
+    "name",
+    [
+        'execute(code="print(1)")',
+        "execute(code='print(1)')",
+        'execute("print(1)")',
+        ' execute("print(1)") ',
+    ],
+)
+async def test_execute_call_as_tool_name_runs_its_string(project, name):
+    box = toolbox(project)
+    assert box.knows(name)
+    assert box.script_code(name, {}) == "print(1)"
+    outcome = await box.call(name, {})
+    assert outcome.text == f"{SCRIPT_EXECUTE_NOTE.format(name=name.strip())}\n1"
+    await box._sandbox.session_close()
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["execute(code", "execute()", 'execute("a", "b")', "execute(code=x)", 'execute(cmd="1")'],
+)
+async def test_malformed_execute_call_stays_unknown(project, name):
+    box = toolbox(project)
+    assert not box.knows(name)
+    assert box.script_code(name, {}) is None
+    with pytest.raises(ToolError, match="нет; есть"):
+        await box.call(name, {})
+
+
 @pytest.mark.parametrize("name", ['read("src/a.py"', 'nope("x")', 'read("a") + read("b")'])
 async def test_unparsable_or_foreign_call_expression_stays_unknown(project, name):
     box = toolbox(project)
@@ -504,9 +530,7 @@ async def test_script_write_to_locked_path_states_how_it_opens(project):
 async def test_edit_called_as_tool_mutates(project):
     box = toolbox(project)
     note = SCRIPT_TOOL_NOTE.format(name="edit")
-    outcome = await box.call(
-        "edit", {"path": "src/a.py", "old": "value = 1", "new": "value = 2"}
-    )
+    outcome = await box.call("edit", {"path": "src/a.py", "old": "value = 1", "new": "value = 2"})
     assert outcome.mutating
     assert outcome.text == f"{note}\nNone"
     assert (project / "src" / "a.py").read_text() == "value = 2\n"

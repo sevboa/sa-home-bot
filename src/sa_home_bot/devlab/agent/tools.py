@@ -106,7 +106,14 @@ DIFF_EMPTY = "изменений относительно базы нет"
 STEP_GATE_MISSING = "закрыть шаг из скрипта сейчас нельзя"
 CALL_UNKNOWN = "неизвестный вызов хоста {name!r}"
 SCRIPT_TOOL_NOTE = (
-    "[note] {name} выполнен через execute: в режиме скрипта функции вызываются внутри execute"
+    "[note] {name} — функция внутри кода, а не инструмент; вызов исполнен как код инструмента "
+    "execute. В следующий раз вызывай инструмент execute: в аргументе code строка Python, "
+    "в одном коде можно несколько функций"
+)
+SCRIPT_EXECUTE_NOTE = (
+    "[note] {name} — это записано как имя инструмента; строка исполнена как код инструмента "
+    "execute. В следующий раз вызывай инструмент execute: в аргументе code строка Python, "
+    "в одном коде можно несколько функций"
 )
 COMMENTS_RULE_MARKER = "tests/unit/test_no_comments_in_code.py"
 COMMENTS_ROOTS = ("src/", "tests/")
@@ -117,6 +124,7 @@ PLAIN_TOOLS = frozenset(
     {TOOL_LIST_FILES, TOOL_READ_FILE, TOOL_GREP, TOOL_EDIT_FILE, TOOL_WRITE_FILE}
     | {TOOL_RUN_COMMAND, TOOL_RUN_TESTS, TOOL_STEP_DONE, TOOL_ASK_OWNER, TOOL_FINISH}
 )
+
 
 def read_max_lines(window_tokens: int) -> int:
     return max(READ_MIN_LINES, min(READ_MAX_LINES_CAP, window_tokens // READ_TOKENS_PER_LINE))
@@ -271,7 +279,8 @@ SEARCH_DEFINITION = _schema(
 EXECUTE_DEFINITION = _schema(
     TOOL_EXECUTE,
     "Исполняет код Python в корне проекта (src в sys.path, пакеты проекта импортируются). "
-    "Функции ниже уже определены, import для них не нужен. Код исполняется сразу, по порядку, "
+    "Функции ниже уже определены, import для них не нужен; это функции Python, а не "
+    "инструменты, вызывай их только внутри кода. Код исполняется сразу, по порядку, "
     "как обычный Python. Виден вывод print() и значение последнего выражения, как в Jupyter; "
     f"до {SCRIPT_OUTPUT_CHARS} симв. (начало). Процесс один на задание: переменные, импорты и "
     "функции сохраняются между вызовами, как в Jupyter; прочитанное держи в переменной и не "
@@ -279,14 +288,11 @@ EXECUTE_DEFINITION = _schema(
     "только когда нужно суждение о ещё не виденном тексте; остальное решай условием в этом. "
     "finish() закрывает все шаги задания; finish() и ask_owner() завершают скрипт; "
     "step_done() необязателен и не завершает: принят — скрипт "
-    "идёт дальше, отклонён — StepRejected с причиной и остановка. Функции:\n"
-    + api_stubs(""),
+    "идёт дальше, отклонён — StepRejected с причиной и остановка. Функции:\n" + api_stubs(""),
     code=_text("Код Python"),
 )
 
-SEARCH_DEFINITION_EN = _schema(
-    TOOL_SEARCH, SEARCH_DESCRIPTION_EN, query=_text(SEARCH_QUERY_EN)
-)
+SEARCH_DEFINITION_EN = _schema(TOOL_SEARCH, SEARCH_DESCRIPTION_EN, query=_text(SEARCH_QUERY_EN))
 EXECUTE_DEFINITION_CB_V5 = _schema(
     TOOL_EXECUTE,
     EXECUTE_DESCRIPTION_CB_V5_EN + api_stubs("", SCRIPT_API_CB_V5_EN),
@@ -426,7 +432,9 @@ class ToolBox:
     def knows(self, name: str) -> bool:
         if self._spec.code_mode and (name in self._script_names or name in PLAIN_TOOLS):
             return True
-        if self._spec.code_mode and self._call_expression(name) is not None:
+        if self._spec.code_mode and (
+            self._execute_expression(name) is not None or self._call_expression(name) is not None
+        ):
             return True
         return name in self._handlers
 
@@ -435,7 +443,29 @@ class ToolBox:
             code = args.get("code")
             return code if isinstance(code, str) else None
         if self._spec.code_mode and not args:
-            return self._call_expression(name)
+            return self._execute_expression(name) or self._call_expression(name)
+        return None
+
+    def _execute_expression(self, name: str) -> str | None:
+        if "(" not in name:
+            return None
+        try:
+            tree = ast.parse(name.strip(), mode="eval")
+        except (SyntaxError, ValueError):
+            return None
+        call = tree.body
+        if not (
+            isinstance(call, ast.Call)
+            and isinstance(call.func, ast.Name)
+            and call.func.id == TOOL_EXECUTE
+        ):
+            return None
+        values = [*call.args, *(keyword.value for keyword in call.keywords)]
+        if len(values) != 1 or any(keyword.arg != "code" for keyword in call.keywords):
+            return None
+        value = values[0]
+        if isinstance(value, ast.Constant) and isinstance(value.value, str):
+            return value.value
         return None
 
     def _call_expression(self, name: str) -> str | None:
@@ -469,6 +499,12 @@ class ToolBox:
         self._step_gate = step_gate
         if self._spec.code_mode and name in self._script_names:
             return await self._as_script(name, args)
+        if self._spec.code_mode and not args:
+            code = self._execute_expression(name)
+            if code is not None:
+                outcome = await self._execute({"code": code})
+                note = SCRIPT_EXECUTE_NOTE.format(name=name.strip())
+                return replace(outcome, text=f"{note}\n{outcome.text}")
         expression = self._call_expression(name) if self._spec.code_mode and not args else None
         if expression is not None:
             return await self._as_script_expression(expression)
@@ -593,9 +629,7 @@ class ToolBox:
             raise ToolError("команда тестов не задана")
         tokens = _argument(args, "paths", str, "").split()
         if not tokens:
-            raise ToolError(
-                "paths обязателен: укажи свои тесты, весь набор проверит finish"
-            )
+            raise ToolError("paths обязателен: укажи свои тесты, весь набор проверит finish")
         if any(t.startswith("-") for t in tokens):
             raise ToolError("paths — только пути тестов, без флагов pytest")
         paths = [safe_relative(t) for t in tokens]
