@@ -212,10 +212,10 @@ CLAUDE.md, pyproject.toml, `deploy/`; секреты — `.env`, `config.toml*`,
 - Журнал шагов (60.9.6): `agent/trace.py::StepTrace` пишет `<job root>/steps.jsonl` — строка JSON на событие:
   `{"event": "start", "resumed"}` в начале каждого отрезка, по строке на ответ модели (`step`, `t`, `model_s` — время запроса к модели, `tokens_in/out`,
   `cost_usd`, `window` — оценка окна в токенах после свёртки, `folded` — свёртка сработала, `text` — первые 300 симв.
-  ответа без вызовов, `skipped` — число вызовов, пропущенных после `ask_owner` (0, если вопроса не было), `calls`: `name`, `args` — аргументы, длинные значения обрезаны через `context.shrink_arguments`,
-  `result` — первые 300 симв. итога и `result_chars`, `rejected` — `finish`/`step_done` отклонён стражем) и
+  ответа без вызовов, `skipped` — число вызовов, пропущенных после `ask_owner` (0, если вопроса не было), `reasoning` — рассуждения модели шага (значения всех `REASONING_FIELDS`, слитно), `calls`: `name`, `args` — аргументы, длинные значения обрезаны через `context.shrink_arguments`,
+  `result` — первые 300 симв. итога и `result_chars`, `rejected` — `finish`/`step_done` отклонён стражем; у `execute` `code` — полный код скрипта, не обрезан (для модели в истории свёртка `shrink_arguments` не менялась) и `code_chars`) и
   `{"event": "end", "status", "reason", "crane", "steps"}` (исход, стоп-кран, сбой модели, переполнение окна).
-  Файл ограничен `protocol.STEPS_MAX_BYTES` (256 КиБ): при переполнении остаётся хвост до половины предела по границе
+  Файл ограничен `protocol.STEPS_MAX_BYTES` (8 МиБ): при переполнении остаётся хвост до половины предела по границе
   строки. Если одна запись длиннее половины предела и хвост пуст, остаётся эта запись в сокращённом виде:
   `calls` заменены счётчиком `calls_dropped`, строковые поля обрезаны, файл остаётся валидным JSONL. Строки проходят `scrub` работника (токены не пишутся). Выгружается на хаб (`PUT /api/log`, имя
   `steps.jsonl`) при `question`, `done`, `failed`, `stopped` до удаления каталога и при остановке парковки; сбой
@@ -601,7 +601,7 @@ self._settings.limits.context_tokens)` — и передаёт его в `ToolBo
 Журнал шагов (`steps.jsonl`): у каждого шага `model_s` — время `ChatModel.complete` в секундах по часам цикла
 (`clock`, `time.monotonic`), округлено до 0.01: ожидание GPU и генерация вместе, раздельных времён шлюз пока не
 отдаёт (стенд 2026-11-20: ~15 мин ожидания GPU терялись в общем времени задачи). У вызова `run_script` в `calls`
-добавлены `code_chars` — длина кода (по полным аргументам, до обрезки `shrink_arguments`) и `script_failed`:
+добавлены `code` — полный код (по полным аргументам, до обрезки `shrink_arguments`; в журнале не обрезан), `code_chars` — его длина и `script_failed`:
 ответ начинается с `SCRIPT_FAILED_HEAD` (`"[скрипт упал]"`, `script.py`), его `ToolBox._run_script` ставит
 первой строкой, когда скрипт упал или маркер действий не разобран. Таймаут скрипта сюда не попадает: у него свой
 заголовок `[таймаут N с]`. Тесты: `test_trace_has_one_entry_per_step_and_cuts_long_arguments`,
@@ -936,6 +936,18 @@ resume состояние начинается с чистого листа.
 **4. `secret_paths` прятал отслеживаемые эталоны.** На старте первого сегмента задания (не при возобновлении) `AgentWorker._warn_closed_tracked` сверяет `git ls-tree` базы (`ProjectMirror.tracked_files`) с `secret_paths`; при совпадении пишет предупреждение в журнал шагов (`{"event": "warning"}`), в лог и шлёт владельцу сообщение `step_done` с первыми 5 путями. Поведение закрытия не менялось.
 
 Тесты: `test_devlab_agent.py` (красные на базе, петля финиша), `test_devlab_agent_spend.py`, `test_devlab_hub.py`, `test_devlab_jobs_view.py`, `test_devlab_agent_sandbox.py`; `test_devlab_agent_worker.py` и `test_devlab_agent_owner.py` обновлены под `started` при возобновлении.
+
+## Полный код и рассуждения в журнале шагов (2026-12-05)
+
+Зачем: провал первого `finish` нельзя было разобрать — в `steps.jsonl` код скрипта обрезался
+`shrink_arguments` до 200 симв. (поля `args`), а рассуждений модели не было. Теперь в журнале у
+каждого шага поле `reasoning` (значения всех `REASONING_FIELDS` ответа, слитно) и у `execute`
+поле `code` с полным кодом вызова (`code_chars` — его длина); свёртка истории для модели в
+`context.py` не менялась. Предел файла шагов `protocol.STEPS_MAX_BYTES` поднят с 256 КиБ до
+8 МиБ: задание в 100 шагов (код + рассуждения + итоги по ~10–30 Ксимв. на шаг, русские тексты —
+2 байта/симв. в UTF-8) влезает целиком, `_shortened` в `trace.py` срабатывает только при
+переполнении. Предел тот же используется как потолок выгрузки журнала на хаб
+(`agent_worker._upload_steps`, `executor_api`). Тесты: `tests/unit/test_devlab_steps_trace.py`.
 
 ## Окно контекста и свёртки в карточке (2026-11-24)
 - `SpendState` хранит `context_tokens` (`tokens_in` последнего ответа модели, то есть размер последнего
