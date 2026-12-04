@@ -636,6 +636,17 @@ _API_V5_READ = (
         "same as read() with numbers \"n<TAB>line\", for viewing; not suitable for old in edit()",
     ),
 )
+_API_V5_WRITE = (
+    (
+        "write",
+        "def write(path: str, content: str) -> None: ...",
+        "create a new file at once; edits of an existing file go through edit(path, old, new); a "
+        "closed path or new comments or docstrings in .py under src/ and tests/ - EditError, the "
+        "edit is not applied",
+    ),
+)
+
+
 _API_V5_TODO = (
     "todo",
     "def todo(items: list[str | tuple[str, str]] | None = None) -> str | None: ...",
@@ -653,7 +664,7 @@ SCRIPT_RUN_TESTS_RED_ABOUT_EN = (
 
 
 def _api_cb_v5(expect_red: bool = False) -> tuple[tuple[str, str, str], ...]:
-    replaced = {entry[0]: entry for entry in _API_V5_READ}
+    replaced = {entry[0]: entry for entry in _API_V5_READ + _API_V5_WRITE}
     api: list[tuple[str, str, str]] = []
     for entry in SCRIPT_API_EN:
         if entry[0] == "note":
