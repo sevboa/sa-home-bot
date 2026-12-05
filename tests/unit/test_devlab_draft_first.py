@@ -10,6 +10,7 @@ from sa_home_bot.devlab.agent.tools import TOOL_EXECUTE, ToolBox
 
 REFUSAL = "Чтение не выполнено. В plans/ нет черновика"
 OVER = "[лимит чтений превышен:"
+OPEN_WRITE_HINT = "новый файл — write(path, content), правка — edit(path, old, new)"
 
 
 @pytest.fixture(autouse=True)
@@ -117,12 +118,12 @@ async def test_reads_refused_again_until_result_changes(project):
 @pytest.mark.parametrize(
     "code",
     [
-        "with open('plans/p.json', 'w') as f:\n    f.write('[]')",
-        "import pathlib\npathlib.Path('plans/p.json').write_text('[]')",
-        "import json\nwith open('plans/p.json', 'w') as f:\n    json.dump([], f)",
+        "write('plans/p.json', '[]')",
+        "edit('plans/p.md', 'старое', 'новое')",
     ],
 )
-async def test_any_write_under_prefix_counts_as_draft(project, code):
+async def test_write_and_edit_under_prefix_count_as_draft(project, code):
+    (project / "plans" / "p.md").write_text("старое\n")
     box = toolbox(project, draft_after_reads=1)
     await run(box, "read('src/a.py')")
     assert REFUSAL in await run(box, "read('src/a.py')")
@@ -132,10 +133,30 @@ async def test_any_write_under_prefix_counts_as_draft(project, code):
     assert OVER in await run(box, "read('src/a.py')")
 
 
-async def test_rewriting_same_text_by_open_does_not_reset(project):
+@pytest.mark.parametrize(
+    "code",
+    [
+        "with open('plans/p.json', 'w') as f:\n    f.write('[]')",
+        "import pathlib\npathlib.Path('plans/p.json').write_text('[]')",
+        "import json\nwith open('plans/p.json', 'w') as f:\n    json.dump([], f)",
+    ],
+)
+async def test_open_write_inside_project_is_refused_with_hint(project, code):
     box = toolbox(project, draft_after_reads=1)
-    rewrite = "import pathlib\npathlib.Path('plans/p.md').write_text('черновик')"
-    await run(box, rewrite)
+    await run(box, "read('src/a.py')")
+    assert REFUSAL in await run(box, "read('src/a.py')")
+    out = await run(box, code + "\nprint(read('src/a.py'))")
+    assert OPEN_WRITE_HINT in out
+    assert "value = 1" not in out
+    assert not (project / "plans" / "p.json").exists()
+    assert REFUSAL in await run(box, "read('src/a.py')")
+
+
+async def test_rewriting_same_text_by_edit_does_not_reset(project):
+    box = toolbox(project, draft_after_reads=1)
+    await run(box, "write('plans/p.md', 'черновик')")
     assert REFUSAL not in await run(box, "read('src/a.py')")
     assert OVER in await run(box, "read('src/a.py')")
-    assert OVER in await run(box, rewrite + "\nread('src/a.py')")
+    assert OVER in await run(
+        box, "edit('plans/p.md', 'черновик', 'черновик')\nread('src/a.py')"
+    )

@@ -115,7 +115,10 @@ async def test_edit_error_and_role_paths(project):
 
 async def test_open_write_outside_role_paths_is_reverted(project):
     box = toolbox(project, write_prefixes=("docs/",))
-    code = "open('src/a.py', 'w').write('x = 0\\n')\nopen('docs/n.md', 'w').write('ok\\n')"
+    code = (
+        "try:\n    write('src/a.py', 'x = 0\\n')\nexcept EditError as e:\n    print(e)\n"
+        "write('docs/n.md', 'ok\\n')"
+    )
     outcome = await box.call(TOOL_EXECUTE, {"code": code})
     assert "src/a.py вне путей роли" in outcome.text
     assert (project / "src" / "a.py").read_text() == "value = 1\n"
@@ -372,10 +375,11 @@ def ruled_project(project):
 async def test_run_tests_flags_comments_in_changed_files_against_base(ruled_project):
     box = toolbox(ruled_project, test_argv=PYTEST_ARGV)
     code = (
-        "open('src/a.py', 'w').write('value = 2  # поясняю\\n')\n"
-        "write('src/clean.py', 'x = 1\\n')\n"
-        "open('tests/unit/test_x.py', 'w').write("
-        "'def test_x():\\n    '+chr(34)*3+'док'+chr(34)*3+'\\n')\n"
+        "write('test_put.py', 'from pathlib import Path\\n"
+        "Path(\"src/a.py\").write_text(\"value = 2  \" + chr(35) + \" поясняю\" + chr(10))\\n"
+        "Path(\"tests/unit/test_x.py\").write_text(\"def test_x():\" + chr(10) + \"    \""
+        " + chr(34)*3 + \"док\" + chr(34)*3 + chr(10))\\n')\n"
+        "run_tests(['test_put.py'])\n"
         "r = run_tests(['test_ok.py'])\n"
         "print(r.ok)\nprint(r.output)"
     )

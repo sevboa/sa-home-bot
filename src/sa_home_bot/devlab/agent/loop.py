@@ -325,6 +325,7 @@ class AgentLoop:
         model_s: float,
         quick: bool = False,
     ) -> None:
+        reasoning = "\n\n".join(str(value) for value in reply.reasoning.values() if value)
         self._emit(
             **({"quick": True} if quick else {}),
             step=seg.steps,
@@ -334,6 +335,7 @@ class AgentLoop:
             cost_usd=reply.cost_usd,
             window=window,
             folded=folded,
+            reasoning=reasoning,
             text=reply.content[:TRACE_TEXT_CHARS] if not reply.tool_calls else "",
             calls=seg.calls,
             skipped=seg.skipped,
@@ -554,7 +556,9 @@ class AgentLoop:
             "rejected": _rejected(call.name, text),
         }
         if call.name == TOOL_EXECUTE:
-            entry["code_chars"] = len(_script_code(call.arguments))
+            code = _script_code(call.arguments)
+            entry["code"] = code
+            entry["code_chars"] = len(code)
             entry["script_failed"] = text.startswith(SCRIPT_FAILED_HEAD)
         seg.calls.append(entry)
 

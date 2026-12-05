@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from sa_home_bot.devlab import protocol
@@ -11,11 +11,14 @@ from sa_home_bot.devlab.hub.errors import HubError
 from sa_home_bot.devlab.hub.queue import wire_job
 from sa_home_bot.devlab.hub.store import HubStore
 from sa_home_bot.devlab.hub.task_parts import (
+    CHECK_EXIT_HINT,
+    CHECK_PROFILES,
     DESCRIPTIONS,
     FORBIDDEN_NOTE,
     LEGACY_TASK_HINT,
     LONG_TASK_COUNTED,
     TITLE_DESCRIPTION,
+    check_files_of,
     compose_task,
     part_reasons,
     title_of,
@@ -187,6 +190,30 @@ async def submit(
             f"git push {protocol.HTTP_GIT_PREFIX}{project}{protocol.GIT_REPO_SUFFIX} "
             f"HEAD:{base_branch}"
         )
+    deps = depends_on or []
+    files = check_files_of(bounds) if profile in CHECK_PROFILES else []
+    for file in files:
+        base = base_branch or protocol.AGENT_BRANCH_PREFIX + deps[0]
+        name = PurePosixPath(file).name
+        listing = []
+        if await repos.branch_exists(ctx.store.git_root, project, base):
+            listing = await repos.tests_listing(ctx.store.git_root, project, base)
+        ready = file in listing or name in {PurePosixPath(p).name for p in listing}
+        if not ready:
+            for dep in deps:
+                job = await ctx.store.queue.get_job(dep)
+                if job.params.get(protocol.PARAM_PROFILE, protocol.DEFAULT_PROFILE) != (
+                    protocol.PROFILE_TESTER
+                ):
+                    continue
+                if file in job.task or name in job.task:
+                    ready = True
+                    break
+        if not ready:
+            raise HubError(
+                f"Проверка: {file}: файла нет в базе ветки {base!r} и в задачах тестера из "
+                f"depends_on; выход: {CHECK_EXIT_HINT}"
+            )
     job = await ctx.store.queue.submit(
         ctx.client,
         project,

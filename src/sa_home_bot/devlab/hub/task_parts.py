@@ -113,3 +113,24 @@ def compose_task(item: Mapping[str, Any], title: str = "") -> str:
     if title.strip():
         sections.insert(0, f"{TITLE_PREFIX}{title.strip()}")
     return "\n\n".join(sections) + "\n"
+
+
+CHECK_PREFIX = "Проверка: "
+CHECK_PROFILES = (
+    protocol.DEFAULT_PROFILE,
+    "executor-code",
+    "executor-code-free",
+)
+CHECK_EXIT_HINT = "тестер в depends_on или эпик через архитектора"
+
+
+def check_files_of(bounds: str) -> list[str]:
+    for line in bounds.splitlines():
+        if CHECK_PREFIX not in line:
+            continue
+        rest = line[line.index(CHECK_PREFIX) + len(CHECK_PREFIX) :].strip()
+        if not rest:
+            continue
+        files = [word.rstrip(".") for word in rest.replace(",", " ").split()]
+        return [file for file in files if file.endswith(".py")]
+    return []

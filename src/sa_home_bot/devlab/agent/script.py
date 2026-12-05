@@ -427,10 +427,15 @@ def _backup(path):
         _BACKUPS[relative] = None
 
 
+_OPEN_WRITE_HINT = "новый файл — write(path, content), правка — edit(path, old, new)"
+
+
 def _open(file, mode="r", *args, **kwargs):
     if isinstance(file, (str, bytes, os.PathLike)) and any(
         flag in str(kwargs.get("mode", mode)) for flag in "wax+"
     ):
+        if _violation(_relative(file)) is None:
+            raise EditError(_OPEN_WRITE_HINT)
         _backup(file)
     return _real_open(file, mode, *args, **kwargs)
 
