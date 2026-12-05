@@ -131,5 +131,6 @@ def check_files_of(bounds: str) -> list[str]:
         rest = line[line.index(CHECK_PREFIX) + len(CHECK_PREFIX) :].strip()
         if not rest:
             continue
-        return [token.strip().rstrip(".") for token in rest.split(",") if token.strip()]
+        files = [word.rstrip(".") for word in rest.replace(",", " ").split()]
+        return [file for file in files if file.endswith(".py")]
     return []
