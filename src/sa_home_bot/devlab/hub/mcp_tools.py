@@ -12,12 +12,13 @@ from sa_home_bot.devlab.hub.queue import wire_job
 from sa_home_bot.devlab.hub.store import HubStore
 from sa_home_bot.devlab.hub.task_parts import (
     CHECK_EXIT_HINT,
+    CHECK_PROFILES,
     DESCRIPTIONS,
     FORBIDDEN_NOTE,
     LEGACY_TASK_HINT,
     LONG_TASK_COUNTED,
     TITLE_DESCRIPTION,
-    check_file_of,
+    check_files_of,
     compose_task,
     part_reasons,
     title_of,
@@ -190,8 +191,8 @@ async def submit(
             f"HEAD:{base_branch}"
         )
     deps = depends_on or []
-    file = check_file_of(bounds) if profile == protocol.DEFAULT_PROFILE else ""
-    if file:
+    files = check_files_of(bounds) if profile in CHECK_PROFILES else []
+    for file in files:
         base = base_branch or protocol.AGENT_BRANCH_PREFIX + deps[0]
         name = PurePosixPath(file).name
         listing = []

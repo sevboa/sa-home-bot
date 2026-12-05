@@ -116,15 +116,20 @@ def compose_task(item: Mapping[str, Any], title: str = "") -> str:
 
 
 CHECK_PREFIX = "Проверка: "
+CHECK_PROFILES = (
+    protocol.DEFAULT_PROFILE,
+    "executor-code",
+    "executor-code-free",
+)
 CHECK_EXIT_HINT = "тестер в depends_on или эпик через архитектора"
 
 
-def check_file_of(bounds: str) -> str:
+def check_files_of(bounds: str) -> list[str]:
     for line in bounds.splitlines():
         if CHECK_PREFIX not in line:
             continue
         rest = line[line.index(CHECK_PREFIX) + len(CHECK_PREFIX) :].strip()
         if not rest:
             continue
-        return rest.split()[0].rstrip(".")
-    return ""
+        return [token.strip().rstrip(".") for token in rest.split(",") if token.strip()]
+    return []
