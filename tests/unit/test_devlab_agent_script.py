@@ -24,6 +24,8 @@ CONFIG = {
     "output_chars": 6000,
 }
 
+OPEN_WRITE_HINT = "новый файл — write(path, content), правка — edit(path, old, new)"
+
 
 class Session:
     def __init__(self, root, **config):
@@ -170,11 +172,11 @@ async def test_edit_is_immediate_and_edit_error_names_reason(project):
     assert "найден 0 раз" in run.output
 
 
-async def test_write_through_open_is_accepted_when_path_allowed(project):
+async def test_open_write_inside_project_is_refused_with_hint(project):
     code = "open('src/c.py', 'w').write('x = 1\\n')"
     run = await run_script(project, code, write_prefixes=["src/"])
-    assert not run.failed
-    assert (project / "src" / "c.py").read_text() == "x = 1\n"
+    assert OPEN_WRITE_HINT in run.output
+    assert not (project / "src" / "c.py").exists()
 
 
 @pytest.mark.parametrize(
@@ -261,10 +263,10 @@ async def test_green_flag_does_not_leak_into_next_call(session, project):
 async def test_rollback_of_forbidden_write_works_in_persistent_process(project):
     session = Session(project, write_prefixes=["src/"])
     try:
-        await session.run("open('src/ok1.py', 'w').write('a = 1\\n')")
+        await session.run("write('src/ok1.py', 'a = 1\\n')")
         denied = await session.run("open('docs.md', 'w').write('x')")
         again = await session.run("open('docs2.md', 'w').write('x')")
-        allowed = await session.run("open('src/ok2.py', 'w').write('b = 1\\n')")
+        allowed = await session.run("write('src/ok2.py', 'b = 1\\n')")
     finally:
         await session.close()
     assert "вне путей роли" in denied.output

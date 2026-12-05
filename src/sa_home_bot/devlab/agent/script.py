@@ -428,45 +428,14 @@ def _backup(path):
 
 
 _OPEN_WRITE_HINT = "новый файл — write(path, content), правка — edit(path, old, new)"
-_OPEN_DEFERRED = []
-
-
-class _DeferredWrite:
-    def __init__(self, file, mode, args, kwargs):
-        self._file = file
-        self._mode = mode
-        self._args = args
-        self._kwargs = kwargs
-        self._handle = None
-
-    def _materialize(self):
-        if self._handle is None:
-            _backup(self._file)
-            self._handle = _real_open(self._file, self._mode, *self._args, **self._kwargs)
-            _OPEN_DEFERRED.remove(self)
-        return self._handle
-
-    def __enter__(self):
-        return self._materialize()
-
-    def __exit__(self, *exc):
-        if self._handle is not None:
-            return self._handle.__exit__(*exc)
-        return None
-
-    def __getattr__(self, name):
-        return getattr(self._materialize(), name)
 
 
 def _open(file, mode="r", *args, **kwargs):
     if isinstance(file, (str, bytes, os.PathLike)) and any(
         flag in str(kwargs.get("mode", mode)) for flag in "wax+"
     ):
-        effective = kwargs.get("mode", mode)
         if _violation(_relative(file)) is None:
-            handle = _DeferredWrite(file, effective, args, kwargs)
-            _OPEN_DEFERRED.append(handle)
-            return handle
+            raise EditError(_OPEN_WRITE_HINT)
         _backup(file)
     return _real_open(file, mode, *args, **kwargs)
 
@@ -1193,7 +1162,6 @@ def _run_one(code):
     global _START
     _START = time.monotonic()
     _BACKUPS.clear()
-    _OPEN_DEFERRED.clear()
     _BASE.clear()
     _BASE.update(_stats())
     _STATE["green"] = None
@@ -1214,8 +1182,6 @@ def _run_one(code):
                 value = eval(compile(last, _CONFIG["filename"], "eval"), _namespace)
                 if value is not None:
                     _show(value)
-            if _OPEN_DEFERRED:
-                raise EditError(_OPEN_WRITE_HINT)
         except _Signal as signal_exit:
             control = {"tool": signal_exit.tool, "args": signal_exit.payload}
         except SystemExit as exit_request:
