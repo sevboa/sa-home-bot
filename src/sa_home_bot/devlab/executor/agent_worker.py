@@ -540,6 +540,7 @@ class AgentWorker(WorkerLoops):
                 write_prefixes=tuple(profile.write_prefixes),
                 allow_no_changes=profile.allow_no_changes,
                 expect_red=profile.expect_red,
+                write_new_only=profile.write_new_only,
                 plan_check=profile.plan_check,
                 draft_after_reads=profile.draft_after_reads,
                 require_verdict=profile.require_verdict,

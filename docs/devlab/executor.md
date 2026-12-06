@@ -341,6 +341,8 @@
 Поле `protocol` (2026-12-06, только с `code_mode = true`): `"tool"` (по умолчанию) — код приходит вызовом
 инструмента `execute`; `"text"` — инструменты модели не передаются, код берётся из блока ```python ответа
 (обёртка `TextProtocolChat`, см. `agent.md`, «Текстовый протокол Code Mode»).
+Поле `write_new_only` (2026-12-06, по умолчанию `false`): write() в песочнице отказывает для файлов, которые
+были в рабочей копии до задания, править их можно только через edit() (см. `agent.md`).
 
 ## Тесты
 `tests/unit/test_devlab_executor.py` (настоящий хаб `build_hub_app`, bare-репо, `FakeTestRunner`) и

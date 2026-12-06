@@ -113,6 +113,19 @@ async def test_edit_error_and_role_paths(project):
     assert (project / "docs" / "n.md").read_text() == "новое\n"
 
 
+@pytest.mark.parametrize(("new_only", "expected"), [(False, "x = 0\n"), (True, "value = 1\n")])
+async def test_write_new_only_keeps_existing_files(project, new_only, expected):
+    box = toolbox(project, write_new_only=new_only)
+    code = (
+        "try:\n    write('src/a.py', 'x = 0\\n')\nexcept EditError as e:\n    print(e)\n"
+        "write('src/new.py', 'y = 1\\n')\nwrite('src/new.py', 'y = 2\\n')"
+    )
+    outcome = await box.call(TOOL_EXECUTE, {"code": code})
+    assert (project / "src" / "a.py").read_text() == expected
+    assert (project / "src" / "new.py").read_text() == "y = 2\n"
+    assert ("меняй его через edit" in outcome.text) is new_only
+
+
 async def test_open_write_outside_role_paths_is_reverted(project):
     box = toolbox(project, write_prefixes=("docs/",))
     code = (

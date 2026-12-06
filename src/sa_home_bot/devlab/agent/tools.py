@@ -677,6 +677,7 @@ class ToolBox:
             "markup": self._markup is not None,
             "claude_read": self._repeats is not None,
             "expect_red": spec.expect_red,
+            "write_new_only": spec.write_new_only,
         }
         if self._remote_r2:
             config.update(

@@ -464,6 +464,7 @@ def _stats():
 
 
 _BASE = _stats()
+_ORIGINAL = frozenset(_BASE)
 _BASE_TEST_NOTE = _CONFIG.get("base_test_note") or (
     "упал тест, существовавший до правок задания"
 )
@@ -912,6 +913,11 @@ def write(path, content):
     relative = _writable(path)
     if not isinstance(content, str):
         raise EditError("content должен быть строкой")
+    if _CONFIG.get("write_new_only") and relative in _ORIGINAL:
+        raise EditError(
+            f"файл {relative} был до задания: write() только для новых файлов, "
+            "меняй его через edit(path, old, new)"
+        )
     try:
         previous = _text(relative)
     except EditError:
