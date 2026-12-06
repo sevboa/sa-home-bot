@@ -269,6 +269,7 @@ _real_open = builtins.open
 _BACKUPS = {}
 _STATE = {
     "green": None,
+    "tests": None,
     "reads": 0,
     "drafted": False,
     "over_limit": False,
@@ -1027,7 +1028,22 @@ def run_tests(paths):
     if failed and _call("base_tests", {"failed": failed}).get("value") is True:
         result = Result(result.code, f"{result.output}\n{_BASE_TEST_NOTE}")
     _STATE["green"] = result.ok
+    _STATE["tests"] = _test_counts(tokens, result.output)
     return result
+
+
+_TEST_SUMMARY = re.compile(r"^[=\s]*((?:\d+ \w+, )*\d+ \w+) in [\d.]+s", re.M)
+
+
+def _test_counts(tokens, output):
+    found = _TEST_SUMMARY.findall(output)
+    if not found:
+        return None
+    counts = {}
+    for number, kind in re.findall(r"(\d+) (\w+)", found[-1]):
+        counts[kind] = counts.get(kind, 0) + int(number)
+    failed = counts.get("failed", 0) + counts.get("error", 0) + counts.get("errors", 0)
+    return [" ".join(sorted(tokens)), failed, counts.get("passed", 0)]
 
 
 def _section(label, result):
@@ -1165,6 +1181,7 @@ def _run_one(code):
     _BASE.clear()
     _BASE.update(_stats())
     _STATE["green"] = None
+    _STATE["tests"] = None
     _drop_project_modules()
     buffer = io.StringIO()
     failed = False
@@ -1214,6 +1231,7 @@ def _run_one(code):
         "refusal": refusal,
         "control": control,
         "green": _STATE["green"],
+        "tests": _STATE["tests"],
     }
 
 
@@ -1239,12 +1257,29 @@ class ScriptControl:
 
 
 @dataclass(frozen=True)
+class TestCounts:
+    key: str
+    failed: int
+    passed: int
+
+
+@dataclass(frozen=True)
 class ScriptRun:
     output: str
     failed: bool
     control: ScriptControl | None = None
     green: bool | None = None
     refusal: str | None = None
+    tests: TestCounts | None = None
+
+
+def _tests(payload: object) -> TestCounts | None:
+    if not isinstance(payload, list) or len(payload) != 3:
+        return None
+    key, failed, passed = payload
+    if not isinstance(key, str) or not isinstance(failed, int) or not isinstance(passed, int):
+        return None
+    return TestCounts(key, failed, passed)
 
 
 def api_stubs(query: str = "", api: tuple[tuple[str, str, str], ...] = SCRIPT_API) -> str:
@@ -1314,4 +1349,5 @@ def parse_reply(data: bytes) -> ScriptRun:
         _control(payload.get("control")),
         green if isinstance(green, bool) else None,
         refusal if isinstance(refusal, str) and refusal else None,
+        _tests(payload.get("tests")),
     )

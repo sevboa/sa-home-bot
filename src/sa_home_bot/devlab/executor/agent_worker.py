@@ -28,6 +28,7 @@ from sa_home_bot.devlab.agent.repo import PUSH_INTERVAL_S, AgentRepo, agent_auth
 from sa_home_bot.devlab.agent.sandbox import LocalSandbox, ManagedSandbox
 from sa_home_bot.devlab.agent.spec import AgentSpec
 from sa_home_bot.devlab.agent.spend import JobSpend, MeteredChat, SpendState
+from sa_home_bot.devlab.agent.textmode import PROTOCOL_TEXT, TextProtocolChat
 from sa_home_bot.devlab.agent.tools import ToolBox, read_max_lines
 from sa_home_bot.devlab.agent.trace import StepTrace
 from sa_home_bot.devlab.executor.agent_sandbox import SandboxFactory, SandboxRequest
@@ -569,19 +570,17 @@ class AgentWorker(WorkerLoops):
         rules = await self._rules(run, project, repo.base, external)
         limits = self._limits_for(spend, entries, profile)
         spend.set_context_limit(limits.context_tokens)
+        chat = self._models(
+            job.model,
+            job.id,
+            spec.chat_style,
+            reminder_text,
+            lambda active: self._set_phase(job.id, protocol.PHASE_MODEL_WAIT if active else None),
+        )
+        if profile is not None and profile.code_mode and profile.protocol == PROTOCOL_TEXT:
+            chat = TextProtocolChat(chat)
         loop = AgentLoop(
-            MeteredChat(
-                self._models(
-                    job.model,
-                    job.id,
-                    spec.chat_style,
-                    reminder_text,
-                    lambda active: self._set_phase(
-                        job.id, protocol.PHASE_MODEL_WAIT if active else None
-                    ),
-                ),
-                spend,
-            ),
+            MeteredChat(chat, spend),
             ToolBox(
                 sandbox,
                 spec,

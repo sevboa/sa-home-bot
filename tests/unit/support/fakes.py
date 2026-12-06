@@ -400,9 +400,17 @@ class ScriptedChatModel:
     def __init__(self, *script: Any) -> None:
         self.script = list(script)
         self.seen: list[list[dict[str, Any]]] = []
+        self.calls: list[tuple[list[dict[str, Any]], dict[str, Any] | None]] = []
 
-    async def complete(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> Any:
+    async def complete(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        *,
+        extra: dict[str, Any] | None = None,
+    ) -> Any:
         self.seen.append(copy.deepcopy(messages))
+        self.calls.append((copy.deepcopy(tools), extra))
         step = self.script.pop(0)
         if isinstance(step, Exception):
             raise step

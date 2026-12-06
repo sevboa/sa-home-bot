@@ -29,7 +29,7 @@ from sa_home_bot.devlab.agent.model import (
     ToolCall,
 )
 from sa_home_bot.devlab.agent.sandbox import FAILED_LINE
-from sa_home_bot.devlab.agent.script import SCRIPT_FAILED_HEAD
+from sa_home_bot.devlab.agent.script import SCRIPT_FAILED_HEAD, TestCounts
 from sa_home_bot.devlab.agent.tools import (
     READ_ONLY_TOOLS,
     TOOL_ASK_OWNER,
@@ -197,6 +197,7 @@ class Segment:
     steps: int = 0
     idle: int = 0
     red_runs: int = 0
+    best_runs: dict[str, tuple[int, int]] = field(default_factory=dict)
     tokens_in: int = 0
     tokens_out: int = 0
     asked: tuple[str, str | None] | None = None
@@ -218,6 +219,22 @@ class Segment:
     tree_fingerprint: str | None = None
     context_tokens: int = 0
     unknown_calls: int = 0
+
+
+def _red_streak(seg: Segment, green: bool, tests: TestCounts | None) -> int:
+    if green:
+        seg.best_runs.clear()
+        return 0
+    if tests is None:
+        return seg.red_runs + 1
+    best = seg.best_runs.get(tests.key)
+    if best is None:
+        seg.best_runs[tests.key] = (tests.failed, tests.passed)
+        return seg.red_runs + 1
+    seg.best_runs[tests.key] = (min(best[0], tests.failed), max(best[1], tests.passed))
+    if tests.failed < best[0] or tests.passed > best[1]:
+        return 0
+    return seg.red_runs + 1
 
 
 def _finish_signature(failures: list[str]) -> str:
@@ -373,7 +390,7 @@ class AgentLoop:
     def _crane(self, seg: Segment) -> tuple[Crane, str] | None:
         limits = self._limits
         if limits.max_red_runs and seg.red_runs >= limits.max_red_runs:
-            return Crane.RED_RUNS, f"{seg.red_runs} красных прогонов тестов подряд"
+            return Crane.RED_RUNS, f"{seg.red_runs} красных прогонов тестов подряд без улучшения"
         if seg.steps >= limits.max_steps:
             return Crane.STEPS, f"исчерпан лимит шагов {limits.max_steps}"
         if self._clock() - seg.started >= limits.max_wall_s:
@@ -667,7 +684,7 @@ class AgentLoop:
             log.warning("Инструмент %s упал: %s", call.name, type(exc).__name__)
             return f"ошибка инструмента: {type(exc).__name__}: {exc}", None
         if outcome.green is not None:
-            seg.red_runs = 0 if outcome.green else seg.red_runs + 1
+            seg.red_runs = _red_streak(seg, outcome.green, outcome.tests)
         seg.refusal = outcome.refusal
         if outcome.mutating and self._on_change is not None:
             await self._on_change(f"{call.name}: {(outcome.text.splitlines() or [''])[0]}")

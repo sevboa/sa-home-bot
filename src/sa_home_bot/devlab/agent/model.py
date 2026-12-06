@@ -128,7 +128,7 @@ class GatewayChat:
         extra: dict[str, Any] | None = None,
     ) -> ModelReply:
         code_mode = _has_execute(tools)
-        if code_mode and self._reminder is not None:
+        if self._reminder is not None and (code_mode or not tools):
             reminder = self._reminder
         else:
             reminder = reminder_for(
@@ -137,9 +137,10 @@ class GatewayChat:
         body: dict[str, Any] = {
             "model": self._model,
             "messages": with_flow_reminder(messages, reminder),
-            "tools": tools,
             "user": f"devlab {self._job_id}",
         }
+        if tools:
+            body["tools"] = tools
         if self._temperature is not None:
             body["temperature"] = self._temperature
         if extra:

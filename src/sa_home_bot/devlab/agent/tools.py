@@ -48,6 +48,7 @@ from sa_home_bot.devlab.agent.script import (
     SCRIPT_CLIPPED_HINT,
     SCRIPT_FAILED_HEAD,
     SCRIPT_OUTPUT_CHARS,
+    TestCounts,
     api_functions,
     api_stubs,
     parse_reply,
@@ -178,6 +179,7 @@ class ToolOutcome:
     green: bool | None = None
     control: ControlRequest | None = None
     refusal: str | None = None
+    tests: TestCounts | None = None
 
 
 def _schema(name: str, description: str, **properties: dict[str, str]) -> dict[str, Any]:
@@ -875,7 +877,10 @@ class ToolBox:
         if run.failed:
             output = clip_tail(run.output, limit) or SCRIPT_NO_OUTPUT
             return ToolOutcome(
-                f"{SCRIPT_FAILED_HEAD}\n{output}", mutating=mutating, green=run.green
+                f"{SCRIPT_FAILED_HEAD}\n{output}",
+                mutating=mutating,
+                green=run.green,
+                tests=run.tests,
             )
         if self._repeats is not None and len(run.output) > limit:
             self._repeats.forget_call(self._calls)
@@ -887,5 +892,10 @@ class ToolBox:
             else None
         )
         return ToolOutcome(
-            output, mutating=mutating, green=run.green, control=control, refusal=run.refusal
+            output,
+            mutating=mutating,
+            green=run.green,
+            control=control,
+            refusal=run.refusal,
+            tests=run.tests,
         )
