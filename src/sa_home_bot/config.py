@@ -358,6 +358,7 @@ class DevlabModelConfig(BaseModel):
     extra_args: list[str] = Field(default_factory=list)
     shared_key: bool = False
     provider_quota: bool = False
+    keep_reasoning: int | None = Field(default=None, ge=0)
 
     @model_validator(mode="before")
     @classmethod
