@@ -177,7 +177,7 @@ async def test_keep_reasoning_keeps_reasoning_on_last_assistant_messages(
     sent = provider.received[0]
     assert sent["messages"] == expected
     assert sent["temperature"] == 0.5
-    assert sent["model"] == MODEL
+    assert sent["model"] == UPSTREAM_MODEL
 
 
 async def test_body_without_keep_reasoning_reaches_provider_unchanged(setup, provider):

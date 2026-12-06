@@ -8,6 +8,7 @@ import aiohttp
 from aiohttp import web
 
 from sa_home_bot.devlab import protocol
+from sa_home_bot.devlab.agent.context import REASONING_FIELDS
 from sa_home_bot.devlab.hub.http import BEARER_PREFIX, Handler
 from sa_home_bot.devlab.models.backends import ModelBackend, ModelUnavailableError
 from sa_home_bot.devlab.models.hubclient import HubClient, HubUnavailableError
@@ -211,6 +212,13 @@ class Gateway:
                     **(options if isinstance(options, dict) else {}),
                 },
             }
+        if spec.keep_reasoning is not None:
+            messages = payload.get("messages")
+            if isinstance(messages, list):
+                payload = {
+                    **payload,
+                    "messages": trim_reasoning(messages, spec.keep_reasoning),
+                }
         try:
             upstream = await backend.chat(payload)
         except ModelUnavailableError as exc:
@@ -285,6 +293,17 @@ def _json_usage(data: bytes) -> Any:
     except ValueError:
         return None
     return parsed.get("usage") if isinstance(parsed, dict) else None
+
+
+def trim_reasoning(messages: list[dict[str, Any]], keep: int) -> list[dict[str, Any]]:
+    remaining = sum(1 for message in messages if message.get("role") == "assistant") - keep
+    trimmed: list[dict[str, Any]] = []
+    for message in messages:
+        if message.get("role") == "assistant" and remaining > 0:
+            message = {k: v for k, v in message.items() if k not in REASONING_FIELDS}
+            remaining -= 1
+        trimmed.append(message)
+    return trimmed
 
 
 def error_response(status: int, message: str) -> web.Response:
