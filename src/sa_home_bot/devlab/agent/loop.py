@@ -465,6 +465,8 @@ class AgentLoop:
             asked_at = self._clock()
             quick = bool(limits.quick_params) and seg.steps <= limits.quick_steps
             extra = {**limits.params, **(limits.quick_params if quick else {})}
+            if limits.reply_cap_tokens:
+                extra = {**extra, "max_tokens": limits.reply_cap_tokens}
             try:
                 reply = await (
                     self._model.complete(messages, self._tools.definitions, extra=extra)
