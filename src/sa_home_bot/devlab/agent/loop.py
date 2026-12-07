@@ -224,7 +224,7 @@ class Segment:
     tree_fingerprint: str | None = None
     context_tokens: int = 0
     unknown_calls: int = 0
-    green_run_steps: int = 0
+    green_run_steps: int = -1
     edits_since_green: int = 0
     nudged: bool = False
 
@@ -474,6 +474,8 @@ class AgentLoop:
             seg.steps += 1
             if seg.green_run_steps >= 0:
                 seg.green_run_steps += 1
+            else:
+                seg.green_run_steps = -1
             seg.calls = []
             seg.skipped = 0
             seg.repeat_reason = None
