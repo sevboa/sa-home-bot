@@ -25,6 +25,7 @@ from sa_home_bot.devlab.agent.paths import tracked_but_closed
 from sa_home_bot.devlab.agent.prompt import build_system, build_task, is_glm
 from sa_home_bot.devlab.agent.remote import REMOTE_R1
 from sa_home_bot.devlab.agent.repo import PUSH_INTERVAL_S, AgentRepo, agent_author
+from sa_home_bot.devlab.agent.resources import resources_text
 from sa_home_bot.devlab.agent.sandbox import LocalSandbox, ManagedSandbox
 from sa_home_bot.devlab.agent.spec import AgentSpec
 from sa_home_bot.devlab.agent.spend import JobSpend, MeteredChat, SpendState
@@ -619,6 +620,9 @@ class AgentWorker(WorkerLoops):
         )
         if role_text is not None:
             system = system + "\n\n" + role_text
+        resources = resources_text(spec.resources, spec.prompt_lang)
+        if resources:
+            system = system + "\n\n" + resources
         dialog = self._answered_dialog(run)
         uploads = asyncio.create_task(self._upload_steps_while_running(job.id, run.root))
         try:

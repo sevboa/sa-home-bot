@@ -245,6 +245,7 @@ import builtins
 import fnmatch
 import hashlib
 import importlib
+import importlib.util
 import io
 import json
 import os
@@ -259,6 +260,8 @@ import types
 
 _START = time.monotonic()
 _IGNORED = frozenset(_CONFIG["ignored"])
+_EMPTY_SEARCH_HINT_AFTER = 2
+_HARD_READ_LIMIT_FACTOR = 2
 _ROOT = os.getcwd()
 for _path in (os.path.join(_ROOT, "src"), _ROOT):
     if os.path.isdir(_path):
@@ -276,6 +279,7 @@ _STATE = {
     "depth": 0,
     "max_test_funcs": 0,
     "owned_test_files": set(),
+    "empty_searches": {},
 }
 
 
@@ -402,6 +406,8 @@ def _matches(relative, patterns):
 
 
 def _violation(relative):
+    if _resource_file(relative) is not None:
+        return f"путь {relative} — ресурс только для чтения (исходники зависимости), правка закрыта"
     if relative.startswith("../") or os.path.isabs(relative):
         return f"путь {relative} вне проекта: запись открыта только для путей внутри проекта"
     if _matches(relative, _CONFIG.get("locked", [])):
@@ -456,6 +462,60 @@ def _walk():
             yield os.path.relpath(os.path.join(root, name), ".").replace(os.sep, "/")
 
 
+def _resource_roots():
+    roots = {}
+    for item in _CONFIG.get("resources", []):
+        try:
+            found = importlib.util.find_spec(item["package"])
+        except (ImportError, ValueError):
+            found = None
+        locations = list(found.submodule_search_locations or []) if found else []
+        if locations:
+            roots[item["prefix"]] = locations[0]
+    return roots
+
+
+_RESOURCES = _resource_roots()
+
+
+def _resource_file(relative):
+    for prefix, root in _RESOURCES.items():
+        if relative.startswith(prefix):
+            return os.path.join(root, relative[len(prefix):])
+    return None
+
+
+def _resource_walk(prefix):
+    for top, root in _RESOURCES.items():
+        if not (top.startswith(prefix) or prefix.startswith(top)):
+            continue
+        for base, dirs, files in os.walk(root):
+            dirs[:] = [d for d in dirs if d not in _IGNORED]
+            for name in files:
+                if name.endswith(".pyc"):
+                    continue
+                inner = os.path.relpath(os.path.join(base, name), root).replace(os.sep, "/")
+                yield top + inner
+
+
+def _listing(prefix):
+    yield from _walk()
+    if prefix:
+        yield from _resource_walk(prefix)
+
+
+def _resources_note():
+    if not _RESOURCES:
+        return ""
+    return "; исходники зависимостей только для чтения: " + ", ".join(_RESOURCES)
+
+
+def _missing_path_hint(prefix):
+    if os.path.exists(prefix.rstrip("/") or ".") or _resource_file(prefix) is not None:
+        return
+    print(f"[путь {prefix} не найден в проекте{_resources_note()}]")
+
+
 def _stats():
     found = {}
     for relative in _walk():
@@ -475,12 +535,16 @@ _BASE_TEST_NOTE = _CONFIG.get("base_test_note") or (
 
 
 def ls(prefix=""):
-    return sorted(relative for relative in _walk() if relative.startswith(prefix))
+    found = sorted(relative for relative in _listing(prefix) if relative.startswith(prefix))
+    if not found and prefix:
+        _missing_path_hint(prefix)
+    return found
 
 
 def _bytes(path):
+    real = _resource_file(_relative(path)) or path
     try:
-        with _real_open(path, "rb") as handle:
+        with _real_open(real, "rb") as handle:
             return handle.read()
     except FileNotFoundError:
         raise EditError(f"файл {path} не найден") from None
@@ -590,7 +654,9 @@ def _glob_regex(pattern):
 
 def glob(pattern, *args, **kwargs):
     compiled = _glob_regex(pattern)
-    return sorted(relative for relative in _walk() if compiled.match(relative))
+    bare = pattern[2:] if pattern.startswith("./") else pattern
+    literal = re.split(r"[*?\[]", bare, maxsplit=1)[0]
+    return sorted(relative for relative in _listing(literal) if compiled.match(relative))
 
 
 def _todo_send(op, items):
@@ -654,7 +720,7 @@ def grep(
     found = []
     total = 0
     for name in sorted({found for start in prefixes for found in ls(start)}):
-        if os.path.getsize(name) > _CONFIG["max_bytes"]:
+        if os.path.getsize(_resource_file(name) or name) > _CONFIG["max_bytes"]:
             continue
         try:
             lines = _text(name).splitlines()
@@ -679,7 +745,19 @@ def grep(
         if total >= _CONFIG["max_matches"]:
             found.append(f"... показаны первые {_CONFIG['max_matches']} совпадений")
             break
+    if not found:
+        _note_empty_search(pattern)
     return found
+
+
+def _note_empty_search(pattern):
+    count = _STATE["empty_searches"].get(pattern, 0) + 1
+    _STATE["empty_searches"][pattern] = count
+    if count >= _EMPTY_SEARCH_HINT_AFTER:
+        print(
+            f"[«{pattern}» не найден уже {count} раз{_resources_note()}. Имени, которого нет ни в "
+            "проекте, ни в ресурсах, ещё нет: если задача его вводит, искать дальше не нужно]"
+        )
 
 
 def _draft_stats():
@@ -765,7 +843,45 @@ def _over_limit_note():
         what = f"без правки {_draft_where()}"
     return (
         f"[лимит чтений превышен: {_STATE['reads']} чтений подряд {what}, лимит {limit}; "
-        f"чтения выполнены. Лимит сбрасывается{reset}.]"
+        f"чтения выполнены, с {limit * _HARD_READ_LIMIT_FACTOR}-го закрываются, кроме своих "
+        f"файлов. Следующий шаг: {_next_step()}. Лимит сбрасывается{reset} или run_tests().]"
+    )
+
+
+def _next_step():
+    if _CONFIG.get("draft_needs_tests", False):
+        return (
+            "запусти run_tests() своих тестов; если красные только от отсутствующего кода "
+            "или нового поведения — finish()"
+        )
+    if any(prefix.startswith("plans/") for prefix in _CONFIG["write_prefixes"]):
+        return "допиши план в plans/ или вызови finish(), если план готов"
+    return "правь свои файлы и запусти run_tests()"
+
+
+def _own_path(path):
+    if not isinstance(path, (str, os.PathLike)):
+        return False
+    relative = _relative(path)
+    return relative in _STATE["owned_test_files"] or any(
+        relative.startswith(prefix) for prefix in _CONFIG["write_prefixes"]
+    )
+
+
+def _own_read(name, args, kwargs):
+    if name in ("read", "read_numbered"):
+        return _own_path(args[0] if args else kwargs.get("path"))
+    if name == "read_many":
+        paths = args[0] if args else kwargs.get("paths")
+        return isinstance(paths, (list, tuple)) and all(_own_path(path) for path in paths)
+    return False
+
+
+def _hard_limit_refusal(limit):
+    return (
+        f"Чтение не выполнено: {_STATE['reads']} чтений подряд, лимит {limit}. Дальше читаются "
+        f"только свои файлы ({_draft_where()}). Следующий шаг: {_next_step()}. "
+        "Лимит сбрасывается правкой своего файла или run_tests()."
     )
 
 
@@ -778,6 +894,10 @@ def _gated(function):
         if _STATE["reads"] >= limit:
             if not _STATE["drafted"]:
                 raise EditError(_draft_refusal(limit))
+            if _STATE["reads"] >= limit * _HARD_READ_LIMIT_FACTOR and not _own_read(
+                function.__name__, args, kwargs
+            ):
+                raise EditError(_hard_limit_refusal(limit))
             _STATE["over_limit"] = True
         _STATE["reads"] += 1
         _STATE["depth"] += 1
@@ -866,7 +986,8 @@ def _store(relative, data):
         crlf = b"\r\n" in data and b"\n" not in data.replace(b"\r\n", b"")
         data += b"\r\n" if crlf else b"\n"
     _backup(relative)
-    _account(relative, data, _changed(relative, data))
+    changed = _changed(relative, data)
+    _account(relative, data, changed)
     parent = os.path.dirname(relative)
     if parent:
         os.makedirs(parent, exist_ok=True)
@@ -878,6 +999,16 @@ def _store(relative, data):
         info = os.stat(relative)
         stat = (info.st_size, info.st_mtime_ns)
         _STATE["draft_seen"][relative] = (stat, hashlib.sha256(data).hexdigest())
+    _report_store(relative, changed)
+
+
+def _report_store(relative, changed):
+    is_plan = relative.startswith("plans/") and relative.endswith(".json")
+    if not changed:
+        tail = " Если план готов — вызови finish()." if is_plan else ""
+        print(f"[файл {relative} не изменился: этот текст в нём уже записан.{tail}]")
+    elif is_plan:
+        print(f"[план {relative} сохранён. Если план готов — finish(): страж проверит его]")
 
 
 def _check_comments(relative, before, after):
@@ -1026,6 +1157,8 @@ def run_tests(paths):
     for token in tokens:
         if token.startswith("/") or ".." in token.split("/"):
             return Result(2, f"путь {token!r} недопустим: нужен относительный путь внутри проекта")
+    if _STATE["drafted"]:
+        _STATE["reads"] = 0
     result = _execute([*_CONFIG["test_argv"], *tokens], _CONFIG["test_timeout"])
     notes = _call("comments", {}).get("value")
     if isinstance(notes, list) and notes:
@@ -1037,9 +1170,45 @@ def run_tests(paths):
     ]
     if failed and _call("base_tests", {"failed": failed}).get("value") is True:
         result = Result(result.code, f"{result.output}\n{_BASE_TEST_NOTE}")
+    if _CONFIG.get("expect_red") and not result.ok:
+        red = _red_note(result.output)
+        if red:
+            result = Result(result.code, f"{result.output}\n{red}")
     _STATE["green"] = result.ok
     _STATE["tests"] = _test_counts(tokens, result.output)
     return result
+
+
+_RED_LINE = re.compile(r"^(?:FAILED|ERROR) \S+(?: - (.*))?$", re.M)
+_MISSING_CODE = ("ModuleNotFoundError", "ImportError", "AttributeError", "NotImplementedError")
+_TEST_FAULTS = ("NameError", "SyntaxError", "IndentationError", "fixture '")
+
+
+def _red_kind(reason):
+    if any(mark in reason for mark in _TEST_FAULTS):
+        return "test"
+    if reason.startswith(_MISSING_CODE):
+        return "missing"
+    return "behaviour"
+
+
+def _red_note(output):
+    kinds = {"missing": 0, "behaviour": 0, "test": 0}
+    for reason in _RED_LINE.findall(output):
+        kinds[_red_kind(reason)] += 1
+    if not any(kinds.values()):
+        return None
+    head = (
+        f"[красные: {kinds['missing']} — нет нового кода (ImportError/AttributeError), "
+        f"{kinds['behaviour']} — assert или другая ошибка поведения, {kinds['test']} — ошибка "
+        "в самом тесте (NameError/SyntaxError/фикстура)."
+    )
+    if kinds["test"]:
+        return head + " Почини ошибки в самом тесте; остальные красные для тестера — норма.]"
+    return head + (
+        " Для тестера это норма: тест красный от отсутствующего кода или нового поведения. "
+        "Если тесты покрывают задачу — finish().]"
+    )
 
 
 _TEST_SUMMARY = re.compile(r"^[=\s]*((?:\d+ \w+, )*\d+ \w+) in [\d.]+s", re.M)
