@@ -22,10 +22,11 @@ TAG = "tool" + "_call"
 OPEN = "<" + TAG + ">"
 CLOSE = "</" + TAG + ">"
 TOOL_CALL_RE = re.compile(
-    rf"{re.escape(OPEN)}\s*<function=(\w+)>((?:\s*<parameter=(\w+)>.*?</parameter>)*)\s*</function>\s*{re.escape(CLOSE)}",
+    rf"{re.escape(OPEN)}\s*<function=(\w+)>"
+    r"((?:\s*<parameter=(\w+)>.*?</parameter>)*)"
+    rf"\s*</function>\s*{re.escape(CLOSE)}",
     re.S,
 )
-
 PARAM_RE = re.compile(r"<parameter=(\w+)>(.*?)</parameter>", re.S)
 
 
@@ -76,8 +77,6 @@ def reply_code(content: str) -> str | None:
     return code if code.strip() else None
 
 
-
-
 def _parse_tool_calls(content: str) -> str | None:
     matches = TOOL_CALL_RE.findall(content)
     if not matches:
@@ -98,6 +97,7 @@ def _parse_tool_calls(content: str) -> str | None:
                 args.append(f"{key}={value!r}")
         lines.append(f"print({func_name}({', '.join(args)}))")
     return '\n'.join(lines)
+
 
 def text_reply(reply: ModelReply, step: int) -> ModelReply:
     if reply.tool_calls:
