@@ -168,6 +168,7 @@ class AgentLimits:
     max_idle_replies: int = 3
     max_repeats: int = 3
     max_near_repeats: int = 6
+    finish_nudge_after: int = 0
     context_tokens: int = 16000
     reply_tokens: int = 2000
     keep_recent: int = 4
