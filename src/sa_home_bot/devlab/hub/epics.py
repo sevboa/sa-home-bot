@@ -568,7 +568,7 @@ class HubEpics:
                 task.model,
                 task.task + red_tests_note(red) + extra,
                 epic.branch,
-                0,
+                epic.priority,
                 task.profile,
                 protocol.PURPOSE_DEV,
                 extra_params={
@@ -611,7 +611,7 @@ class HubEpics:
                 task.model,
                 architect_task_text(epic, task, tasks, job, reason, tail),
                 epic.branch,
-                0,
+                epic.priority,
                 protocol.PROFILE_ARCHITECT_ANSWER,
                 protocol.PURPOSE_DEV,
                 executor=job.executor,
