@@ -227,6 +227,7 @@ class Segment:
     green_run_steps: int = -1
     edits_since_green: int = 0
     nudged: bool = False
+    read_only_repeat: bool = False
 
 
 def _red_streak(seg: Segment, green: bool, tests: TestCounts | None) -> int:
@@ -519,6 +520,7 @@ class AgentLoop:
                 and seg.repeat_reason is None
                 and seg.asked is None
                 and seg.repeated == len(reply.tool_calls)
+                and not seg.read_only_repeat
             ):
                 self._collapse_repeat(messages, reply_index, seg)
                 continue
@@ -627,6 +629,7 @@ class AgentLoop:
             seg.repeated += 1
             seg.turn_number = seg.first_numbers[entry]
             if call.name in READ_ONLY_TOOLS:
+                seg.read_only_repeat = True
                 return "содержимое выше", None
             template = CODE_REPEAT_TURN if self._tools.code_mode else REPEAT_TURN
             return template.format(number=seg.turn_number), None
