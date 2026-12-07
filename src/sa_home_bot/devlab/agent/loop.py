@@ -707,12 +707,14 @@ class AgentLoop:
         except Exception as exc:
             log.warning("Инструмент %s упал: %s", call.name, type(exc).__name__)
             return f"ошибка инструмента: {type(exc).__name__}: {exc}", None
+        print(f"DEBUG: outcome.green={outcome.green}, outcome.mutating={outcome.mutating}")
         if outcome.green is not None:
             seg.red_runs = _red_streak(seg, outcome.green, outcome.tests)
             if outcome.green:
                 seg.green_run_steps = 0
                 seg.edits_since_green = 0
                 seg.nudged = False
+                print(f"DEBUG: green run detected, green_run_steps set to 0")
         seg.refusal = outcome.refusal
         if outcome.mutating:
             seg.edits_since_green += 1
