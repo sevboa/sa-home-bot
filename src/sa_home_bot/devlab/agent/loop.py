@@ -619,6 +619,8 @@ class AgentLoop:
             seg.repeat_reason = REPEAT_REASON.format(call=_call_label(call.name, args))
             return REPEAT_SKIPPED, None
         if repeats and entry in seg.first_numbers and _output_shown(seg, entry):
+            if call.name in READ_ONLY_TOOLS:
+                return "содержимое выше", None
             if repeats + 1 >= self._limits.max_repeats + REPEAT_TURNS:
                 seg.repeat_reason = REPEAT_REASON.format(call=_call_label(call.name, args))
                 return REPEAT_SKIPPED, None
