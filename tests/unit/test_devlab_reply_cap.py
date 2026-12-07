@@ -5,6 +5,7 @@ from typing import Any
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 
+from sa_home_bot.config import DevlabConfig
 from sa_home_bot.devlab import protocol
 from sa_home_bot.devlab.agent.guard import FinishGuard
 from sa_home_bot.devlab.agent.loop import AgentLimits, AgentLoop
@@ -12,6 +13,7 @@ from sa_home_bot.devlab.agent.model import GatewayChat, parse_reply
 from sa_home_bot.devlab.agent.sandbox import LocalSandbox
 from sa_home_bot.devlab.agent.spec import AgentSpec
 from sa_home_bot.devlab.agent.tools import TOOL_FINISH, ToolBox
+from sa_home_bot.devlab.executor.app import agent_limits
 from tests.unit.support.fakes import ScriptedChatModel, tool_reply
 
 CAP = 4096
@@ -94,9 +96,9 @@ class TestParseReplyLength:
 
 
 class TestAgentLimitsReplyCapTokens:
-    def test_default_reply_cap_tokens(self):
-        limits = AgentLimits()
-        assert limits.reply_cap_tokens == 16384
+    def test_reply_cap_off_by_default_and_on_from_executor_config(self):
+        assert AgentLimits().reply_cap_tokens == 0
+        assert agent_limits(DevlabConfig()).reply_cap_tokens == 16384
 
     async def test_agent_loop_passes_reply_cap_tokens_as_max_tokens(self, tmp_path):
         for name, text in {"src/app.py": "VALUE = 1\n"}.items():

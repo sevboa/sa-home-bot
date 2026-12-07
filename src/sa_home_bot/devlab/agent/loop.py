@@ -172,7 +172,7 @@ class AgentLimits:
     finish_nudge_after: int = 0
     context_tokens: int = 16000
     reply_tokens: int = 2000
-    reply_cap_tokens: int = 16384
+    reply_cap_tokens: int = 0
     keep_recent: int = 4
     quick_steps: int = 0
     quick_params: dict[str, Any] = field(default_factory=dict)
