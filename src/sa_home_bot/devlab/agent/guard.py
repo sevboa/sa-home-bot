@@ -320,14 +320,49 @@ class FinishGuard:
                 )
         return failures + await self._checks()
 
+    @staticmethod
+    def _path_in_scope(path: str, scope: str) -> bool:
+        if scope.endswith("/"):
+            return path.startswith(scope)
+        if fnmatch.fnmatch(path, scope):
+            return True
+        return path.startswith(scope + "/")
+
+    async def _scoped_check_argv(self, argv: tuple[str, ...]) -> list[str] | None:
+        if argv[0] != "ruff":
+            return list(argv)
+        changed = await self._sandbox.changed_paths()
+        py_files = [p for p in changed if p.endswith(".py")]
+        if not py_files:
+            return None
+        rest = list(argv[1:])
+        subcmd_idx = next((i for i, a in enumerate(rest) if not a.startswith("-")), None)
+        if subcmd_idx is None:
+            return list(argv)
+        subcmd = rest[subcmd_idx]
+        check_paths = [a for a in rest[subcmd_idx + 1:] if not a.startswith("-")]
+        if not check_paths:
+            return list(argv)
+        scoped = [
+            p for p in py_files
+            if any(self._path_in_scope(p, cp) for cp in check_paths)
+        ]
+        if not scoped:
+            return None
+        flags = [a for a in rest if a.startswith("-")]
+        return [argv[0], subcmd] + flags + scoped
+
     async def _checks(self) -> list[str]:
         spec = self._spec
         failures: list[str] = []
         for argv in spec.checks:
-            result = await self._sandbox.exec(argv, spec.command_timeout_s)
+            scoped = await self._scoped_check_argv(argv)
+            if scoped is None:
+                continue
+            result = await self._sandbox.exec(scoped, spec.command_timeout_s)
             if not result.ok:
                 failures.append(
-                    f"страж {' '.join(argv)} красный:\n"
+                    f"страж {' '.join(scoped)} красный:\n"
                     + result.summary(spec.output_chars, spec.command_timeout_s)
                 )
         return failures
