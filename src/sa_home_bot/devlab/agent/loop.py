@@ -476,8 +476,10 @@ class AgentLoop:
             seg.steps += 1
             if seg.green_run_steps >= 0:
                 seg.green_run_steps += 1
+                print(f"DEBUG: step {seg.steps}, green_run_steps incremented to {seg.green_run_steps}")
             else:
                 seg.green_run_steps = -1
+                print(f"DEBUG: step {seg.steps}, green_run_steps is -1")
             seg.calls = []
             seg.skipped = 0
             seg.repeat_reason = None
