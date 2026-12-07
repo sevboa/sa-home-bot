@@ -48,7 +48,8 @@ CREATE TABLE IF NOT EXISTS epics (
     question TEXT NOT NULL DEFAULT '',
     created TEXT NOT NULL,
     finished TEXT,
-    notes TEXT NOT NULL DEFAULT ''
+    notes TEXT NOT NULL DEFAULT '',
+    priority INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS epic_tasks (
     epic_id TEXT NOT NULL REFERENCES epics(id),
