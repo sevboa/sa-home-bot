@@ -224,6 +224,8 @@ class Segment:
     tree_fingerprint: str | None = None
     context_tokens: int = 0
     unknown_calls: int = 0
+    green_run_steps: int = 0
+    nudged: bool = False
 
 
 def _red_streak(seg: Segment, green: bool, tests: TestCounts | None) -> int:
