@@ -93,7 +93,7 @@ async def test_green_run_n_steps_without_edits_gets_nudge(tmp_path):
     nudge_after = 3
     model = ScriptedChatModel(
         edit(),
-        tool_reply(TOOL_RUN_TESTS, "t1", paths=["tests/unit/test_a.py"]),
+        tool_reply(TOOL_RUN_TESTS, "t1", paths="tests/unit/test_a.py"),
         tool_reply(TOOL_READ_FILE, "r1", path="src/app.py"),
         tool_reply(TOOL_READ_FILE, "r2", path="src/app.py"),
         tool_reply(TOOL_READ_FILE, "r3", path="src/app.py"),
