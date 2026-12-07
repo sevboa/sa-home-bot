@@ -31,6 +31,14 @@ class TestSection(BaseModel):
     env: dict[str, str] = Field(default_factory=dict)
 
 
+class ResourceSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(pattern=r"^[A-Za-z0-9_.-]+$")
+    package: str = Field(min_length=1)
+    about: str = ""
+
+
 class AgentSection(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -40,6 +48,7 @@ class AgentSection(BaseModel):
     forbidden_paths: list[str] = Field(default_factory=list)
     secret_paths: list[str] = Field(default_factory=list)
     diff_prefixes: list[str] = Field(default_factory=list)
+    resources: list[ResourceSpec] = Field(default_factory=list)
     allow_remote_models: bool = False
     scoped_tests: bool = True
     command_timeout_s: float = Field(default=DEFAULT_COMMAND_TIMEOUT_S, gt=0)

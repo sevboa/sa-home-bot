@@ -107,7 +107,9 @@ async def test_reads_refused_again_until_result_changes(project):
     over = await run(box, "print(read('src/a.py'))")
     assert over == (
         "value = 1\n\n[лимит чтений превышен: 3 чтений подряд без правки plans/, лимит 2; "
-        "чтения выполнены. Лимит сбрасывается при записи файла в plans/.]"
+        "чтения выполнены, с 4-го закрываются, кроме своих файлов. Следующий шаг: допиши план "
+        "в plans/ или вызови finish(), если план готов. Лимит сбрасывается при записи файла в "
+        "plans/ или run_tests().]"
     )
     await run(box, "write('plans/p.md', 'черновик')")
     assert OVER in await run(box, "read('src/a.py')")
@@ -157,6 +159,6 @@ async def test_rewriting_same_text_by_edit_does_not_reset(project):
     await run(box, "write('plans/p.md', 'черновик')")
     assert REFUSAL not in await run(box, "read('src/a.py')")
     assert OVER in await run(box, "read('src/a.py')")
-    assert OVER in await run(
+    assert "чтений подряд" in await run(
         box, "edit('plans/p.md', 'черновик', 'черновик')\nread('src/a.py')"
     )

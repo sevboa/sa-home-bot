@@ -134,6 +134,10 @@ class FinishGuard:
         self._red: list[str] = []
 
     @property
+    def plan_check(self) -> bool:
+        return self._spec.plan_check
+
+    @property
     def excused(self) -> list[str]:
         return list(self._excused)
 

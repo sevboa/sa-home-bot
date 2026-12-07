@@ -4,6 +4,7 @@ import shlex
 from dataclasses import dataclass
 
 from sa_home_bot.devlab.agent.remote import DEFAULT_REMOTE_STYLE, REMOTE_R2, REMOTE_R3
+from sa_home_bot.devlab.agent.resources import AgentResource
 from sa_home_bot.devlab.executor.spec import (
     DEFAULT_COMMAND_TIMEOUT_S,
     DEFAULT_NARROW_TEST_TIMEOUT_S,
@@ -26,6 +27,7 @@ class AgentSpec:
     skip_tests: tuple[str, ...] = ()
     diff_prefixes: tuple[str, ...] = ()
     write_prefixes: tuple[str, ...] = ()
+    resources: tuple[AgentResource, ...] = ()
     allow_no_changes: bool = False
     scoped_tests: bool = False
     expect_red: bool = False
@@ -67,6 +69,7 @@ class AgentSpec:
             diff_prefixes=tuple(section.diff_prefixes),
             scoped_tests=section.scoped_tests,
             write_prefixes=(),
+            resources=tuple(AgentResource.from_spec(item) for item in section.resources),
             command_timeout_s=section.command_timeout_s,
             test_timeout_s=test.timeout_s,
             narrow_test_timeout_s=section.narrow_test_timeout_s,

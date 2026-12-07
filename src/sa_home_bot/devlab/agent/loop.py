@@ -129,6 +129,10 @@ REFUSAL_REPEAT_TURN = (
 REPEAT_REASON = "модель повторяет {call}"
 REFUSAL_REPEAT_REASON = "модель повторяет вызов, на который среда отказала"
 REPEAT_SKIPPED = "не выполнено: стоп-кран на повторах"
+PLAN_FINISHED_ON_REPEAT = (
+    "План в plans/ прошёл проверку стража; модель повторяла вызовы вместо finish(), "
+    "задание завершено средой."
+)
 UNKNOWN_TOOL_LIMIT = 3
 UNKNOWN_TOOL_REASON = "модель шлёт вызовы неизвестных инструментов"
 RECENT_CALLS_WINDOW = 6
@@ -529,6 +533,10 @@ class AgentLoop:
             if finished is not None:
                 return self._result(AgentStatus.FINISHED, seg, summary=finished)
             if seg.repeat_reason is not None:
+                if self._guard.plan_check and not await self._guard.verify():
+                    return self._result(
+                        AgentStatus.FINISHED, seg, summary=PLAN_FINISHED_ON_REPEAT
+                    )
                 if seg.near_hit:
                     template = CODE_REPEAT_TURN if self._tools.code_mode else REPEAT_TURN
                     messages.append(

@@ -35,6 +35,7 @@ from sa_home_bot.devlab.agent.remote import (
     SCRIPT_OUTPUT_MAX_CHARS_R2,
     SCRIPT_RUN_OUTPUT_CHARS_R2,
 )
+from sa_home_bot.devlab.agent.resources import resources_config
 from sa_home_bot.devlab.agent.sandbox import (
     Sandbox,
     SandboxPathError,
@@ -678,6 +679,7 @@ class ToolBox:
             "claude_read": self._repeats is not None,
             "expect_red": spec.expect_red,
             "write_new_only": spec.write_new_only,
+            "resources": resources_config(spec.resources),
         }
         if self._remote_r2:
             config.update(
