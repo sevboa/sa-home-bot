@@ -108,6 +108,7 @@ class TestAgentLimitsReplyCapTokens:
         spec = AgentSpec(
             test_argv=("python", "-c", "import sys; sys.exit(0)"),
             diff_prefixes=("src/",),
+            allow_no_changes=True,
         )
         sandbox = LocalSandbox(tmp_path)
         limits = AgentLimits(reply_cap_tokens=123)
