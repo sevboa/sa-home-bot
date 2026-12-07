@@ -34,7 +34,7 @@ async def test_read_reread_returns_content_above(tmp_path):
         tool_reply(TOOL_FINISH, "f4", summary="готово"),
     )
     loop, _ = make_loop(tmp_path, model, limits=AgentLimits(max_steps=10))
-    result = await loop.run("правила", "задача")
+    await loop.run("правила", "задача")
     all_messages = []
     for seen in model.seen:
         all_messages.extend(seen)

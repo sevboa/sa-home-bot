@@ -470,16 +470,13 @@ class AgentLoop:
                 and seg.edits_since_green == 0
                 and not seg.nudged
             ):
-                print(f"DEBUG: Nudge injected at step {seg.steps}, green_run_steps={seg.green_run_steps}")
                 seg.nudged = True
                 messages.append({"role": "user", "content": FINISH_NUDGE})
             seg.steps += 1
             if seg.green_run_steps >= 0:
                 seg.green_run_steps += 1
-                print(f"DEBUG: step {seg.steps}, green_run_steps incremented to {seg.green_run_steps}")
             else:
                 seg.green_run_steps = -1
-                print(f"DEBUG: step {seg.steps}, green_run_steps is -1")
             seg.calls = []
             seg.skipped = 0
             seg.repeat_reason = None
@@ -707,14 +704,12 @@ class AgentLoop:
         except Exception as exc:
             log.warning("Инструмент %s упал: %s", call.name, type(exc).__name__)
             return f"ошибка инструмента: {type(exc).__name__}: {exc}", None
-        print(f"DEBUG: outcome.green={outcome.green}, outcome.mutating={outcome.mutating}")
         if outcome.green is not None:
             seg.red_runs = _red_streak(seg, outcome.green, outcome.tests)
             if outcome.green:
                 seg.green_run_steps = 0
                 seg.edits_since_green = 0
                 seg.nudged = False
-                print(f"DEBUG: green run detected, green_run_steps set to 0")
         seg.refusal = outcome.refusal
         if outcome.mutating:
             seg.edits_since_green += 1

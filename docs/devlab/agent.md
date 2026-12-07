@@ -1259,3 +1259,13 @@ mtime, при изменении sha256 содержимого) со снимк�
 Почему: Qwen4 (PolyStrata, a-s) переписывал content.py целиком через write() 5–8 раз подряд с той же
 ошибкой (nqa4zx, 84jcas) и упирался в стоп-кран красных; описание cb_v5 и так говорит «write() только для
 новых файлов», но песочница этого не держала. Тест: `test_write_new_only_keeps_existing_files`.
+
+## 2026-12-07. Отладочные print убраны, напоминание о finish, task_paths в середине строки
+Убраны отладочные `print("DEBUG…")` из `loop.py` (5 штук: nudge, green_run_steps, outcome).
+`task_paths` теперь находит метку `**Менять можно только**` в любом месте строки, а не только в начале
+(`_find_mark_outside_backticks` ищет без якоря). Напоминание `FINISH_NUDGE` вставляется после
+`finish_nudge_after` шагов без правок после зелёного прогона (`green_run_steps`, `edits_since_green`,
+`nudged`). Отказ стража (`FINISH_REJECTED`, `STEP_REJECTED`) начинается со строки-заголовка, первая
+причина — следующей строкой. Повторное чтение неизменённого файла возвращает «содержимое выше» без
+стоп-крана на третьем повторе. Тесты: `test_devlab_finish_nudge.py`, `test_devlab_read_reread.py`,
+`test_devlab_agent_guard.py`, `test_devlab_agent.py`.
