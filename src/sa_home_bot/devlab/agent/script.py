@@ -428,7 +428,11 @@ def _backup(path):
         _BACKUPS[relative] = None
 
 
-_OPEN_WRITE_HINT = "новый файл — write(path, content), правка — edit(path, old, new)"
+_OPEN_WRITE_HINT = (
+    "open() на запись в проекте не сохраняет файл: новый файл — write(path, content), "
+    "правка — edit(path, old, new); например, write(\"plans/x.json\", "
+    "json.dumps(data, ensure_ascii=False, indent=1))"
+)
 
 
 def _open(file, mode="r", *args, **kwargs):
