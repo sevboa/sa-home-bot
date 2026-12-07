@@ -1267,3 +1267,13 @@ mtime, при изменении sha256 содержимого) со снимк�
 Остальные проверки (pytest и прочие) выполняются как раньше. Причина: `ruff check src tests`
 ругался на чужие ошибки в файлах, которых задание не меняло (тестеры 2e6yyw, n9mcjn —
 lifecycle/dist.py), и отклонял финиш. Тесты: `tests/unit/test_devlab_guard_scope.py`.
+
+## 2026-12-07. Отладочные print убраны, напоминание о finish, task_paths в середине строки
+Убраны отладочные `print("DEBUG…")` из `loop.py` (5 штук: nudge, green_run_steps, outcome).
+`task_paths` теперь находит метку `**Менять можно только**` в любом месте строки, а не только в начале
+(`_find_mark_outside_backticks` ищет без якоря). Напоминание `FINISH_NUDGE` вставляется после
+`finish_nudge_after` шагов без правок после зелёного прогона (`green_run_steps`, `edits_since_green`,
+`nudged`). Отказ стража (`FINISH_REJECTED`, `STEP_REJECTED`) начинается со строки-заголовка, первая
+причина — следующей строкой. Повторное чтение неизменённого файла возвращает «содержимое выше» без
+стоп-крана на третьем повторе. Тесты: `test_devlab_finish_nudge.py`, `test_devlab_read_reread.py`,
+`test_devlab_agent_guard.py`, `test_devlab_agent.py`.

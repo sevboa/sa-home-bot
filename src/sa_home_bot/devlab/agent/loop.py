@@ -52,13 +52,13 @@ NUDGE_TEXT = (
 FINISH_REJECTED_HEAD = "финал отклонён"
 FINISH_REJECTED = (
     f"{FINISH_REJECTED_HEAD}: причины ниже, это полный вывод стража; {TOOL_FINISH} "
-    "принимается, когда страж не находит причин:\n"
+    "принимается, когда страж не находит причин:"
 )
 STEP_REJECTED_HEAD = "шаг не принят"
 STEP_REJECTED = (
     f"{STEP_REJECTED_HEAD}: причины ниже, это полный вывод стража; {TOOL_STEP_DONE} "
     "принимается, когда страж не находит причин; шаг, который по заданию заканчивается "
-    "красным тестом, закрывается вместе с правкой:\n"
+    "красным тестом, закрывается вместе с правкой:"
 )
 CODE_NUDGE_TEXT = (
     "Ответ без вызова инструмента не выполняется: код выполняется только вызовом execute, "
@@ -71,12 +71,16 @@ TEXT_CALL_TEXT = (
 )
 CODE_FINISH_REJECTED = (
     f"{FINISH_REJECTED_HEAD}: причины ниже, это полный вывод стража; finish() принимается, "
-    "когда страж не находит причин:\n"
+    "когда страж не находит причин:"
 )
 CODE_STEP_REJECTED = (
     f"{STEP_REJECTED_HEAD}: скрипт остановлен (StepRejected), причины ниже, это полный вывод "
     "стража; step_done() принимается, когда страж не находит причин. step_done() "
-    "необязателен: finish() закрывает все шаги сам:\n"
+    "необязателен: finish() закрывает все шаги сам:"
+)
+FINISH_NUDGE = (
+    "Ты несколько шагов без правок после зелёного прогона. "
+    "Если работа закончена — вызови finish, иначе продолжай правки."
 )
 FINISH_LOOP_LIMIT = 3
 FINISH_LOOP_QUESTION = (
@@ -110,12 +114,13 @@ NUMBERS = re.compile(r"\d+")
 SPACES = re.compile(r"\s+")
 NUMBER_PLACEHOLDER = "#"
 REPEAT_TURN = (
-    "Вызов не выполнен: он повторяет вызов {number}, файлы с тех пор не менялись, ответ тот же "
-    "и виден выше.\nПовтор выполняется, когда меняются файлы или вывод того вызова свёрнут."
+    "Вызов не выполнен: он повторяет вызов {number}, файлы с тех пор не менялись — "
+    "содержимое выше, ответ тот же.\nПовтор выполняется, когда меняются файлы или вывод "
+    "того вызова свёрнут."
 )
 CODE_REPEAT_TURN = (
     "Вызов не выполнен: он повторяет вызов {number} (повтором считается и тот же код с другими "
-    "числами), файлы с тех пор не менялись, ответ тот же и виден выше."
+    "числами), файлы с тех пор не менялись — содержимое выше, ответ тот же."
     "\nПовтор выполняется, когда меняются файлы или вывод того вызова свёрнут."
 )
 REFUSAL_REPEAT_TURN = (
@@ -164,6 +169,7 @@ class AgentLimits:
     max_idle_replies: int = 3
     max_repeats: int = 3
     max_near_repeats: int = 6
+    finish_nudge_after: int = 0
     context_tokens: int = 16000
     reply_tokens: int = 2000
     keep_recent: int = 4
@@ -219,6 +225,9 @@ class Segment:
     tree_fingerprint: str | None = None
     context_tokens: int = 0
     unknown_calls: int = 0
+    green_run_steps: int = -1
+    edits_since_green: int = 0
+    nudged: bool = False
 
 
 def _red_streak(seg: Segment, green: bool, tests: TestCounts | None) -> int:
@@ -455,7 +464,19 @@ class AgentLoop:
                     )
                     + self._overflow_hint,
                 )
+            if (
+                limits.finish_nudge_after
+                and seg.green_run_steps >= limits.finish_nudge_after
+                and seg.edits_since_green == 0
+                and not seg.nudged
+            ):
+                seg.nudged = True
+                messages.append({"role": "user", "content": FINISH_NUDGE})
             seg.steps += 1
+            if seg.green_run_steps >= 0:
+                seg.green_run_steps += 1
+            else:
+                seg.green_run_steps = -1
             seg.calls = []
             seg.skipped = 0
             seg.repeat_reason = None
@@ -685,9 +706,15 @@ class AgentLoop:
             return f"ошибка инструмента: {type(exc).__name__}: {exc}", None
         if outcome.green is not None:
             seg.red_runs = _red_streak(seg, outcome.green, outcome.tests)
+            if outcome.green:
+                seg.green_run_steps = 0
+                seg.edits_since_green = 0
+                seg.nudged = False
         seg.refusal = outcome.refusal
-        if outcome.mutating and self._on_change is not None:
-            await self._on_change(f"{call.name}: {(outcome.text.splitlines() or [''])[0]}")
+        if outcome.mutating:
+            seg.edits_since_green += 1
+            if self._on_change is not None:
+                await self._on_change(f"{call.name}: {(outcome.text.splitlines() or [''])[0]}")
         if outcome.control is None:
             return outcome.text, None
         return await self._close_from_script(outcome.text, outcome.control, seg)
@@ -721,7 +748,7 @@ class AgentLoop:
         if failures:
             seg.red_runs += 1
             rejected = CODE_STEP_REJECTED if self._tools.code_mode else STEP_REJECTED
-            return rejected + "\n".join(failures)
+            return rejected + "\n" + "\n".join(failures)
         seg.red_runs = 0
         self._closed_steps |= _title_numbers(title)
         self._tools.close_steps(self._closed_steps)
@@ -753,7 +780,7 @@ class AgentLoop:
             if looped is not None:
                 return looped, None
             rejected = CODE_FINISH_REJECTED if self._tools.code_mode else FINISH_REJECTED
-            return rejected + "\n".join(failures), None
+            return rejected + "\n" + "\n".join(failures), None
         self._finish_signature, self._finish_repeats = "", 0
         await self._close_open_steps(summary.strip())
         final = summary.strip() + red_tests_block(self._guard.red_tests)
