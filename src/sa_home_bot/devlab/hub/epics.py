@@ -119,7 +119,7 @@ class Epic:
     created: str
     finished: str | None
     notes: str = ""
-    priority: int = 0""
+    priority: int = 0
 
 
 def _epic(row: aiosqlite.Row) -> Epic:
