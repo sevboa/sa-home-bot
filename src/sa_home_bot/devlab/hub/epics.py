@@ -77,6 +77,8 @@ EPIC_ID_ATTEMPTS = 20
 RESUME_AFTER_TEST_FIX = "Продолжение после ТЕСТ НЕВЕРЕН: тестер завершился."
 NOTES_COLUMN = "notes"
 ADD_NOTES_COLUMN = "ALTER TABLE epics ADD COLUMN notes TEXT NOT NULL DEFAULT ''"
+CARRIED_RED_COLUMN = "carried_red"
+ADD_CARRIED_RED_COLUMN = "ALTER TABLE epics ADD COLUMN carried_red TEXT NOT NULL DEFAULT ''"
 EPIC_TASKS_COLUMNS = (
     ("architect_job_id", "architect_job_id TEXT"),
     ("architect_answers", "architect_answers INTEGER NOT NULL DEFAULT 0"),
@@ -116,6 +118,7 @@ class Epic:
     created: str
     finished: str | None
     notes: str = ""
+    carried_red: str = ""
 
 
 def _epic(row: aiosqlite.Row) -> Epic:
@@ -231,6 +234,13 @@ class HubEpics:
         self._lock = asyncio.Lock()
         queue.observers.append(self.sync)
 
+    async def _ensure_carried_red_column(self) -> None:
+        cur = await self._db.conn.execute("PRAGMA table_info(epics)")
+        columns = {row["name"] for row in await cur.fetchall()}
+        if CARRIED_RED_COLUMN not in columns:
+            await self._db.conn.execute(ADD_CARRIED_RED_COLUMN)
+            await self._db.conn.commit()
+
     async def submit(
         self,
         client: str,
@@ -238,7 +248,9 @@ class HubEpics:
         base_branch: str,
         raw_tasks: Sequence[Any],
         notes: str = "",
+        carried_red: list[str] | None = None,
     ) -> dict[str, Any]:
+        await self._ensure_carried_red_column()
         tasks = parse_tasks(raw_tasks)
         if not await self._queue.has_project(project):
             raise HubError(f"проекта {project!r} нет")
@@ -259,9 +271,10 @@ class HubEpics:
             await repos.create_branch(self._git_root, project, branch, base_branch)
             try:
                 async with self._db.transaction() as conn:
+                    carried_red_json = json.dumps(carried_red or [], ensure_ascii=False)
                     await conn.execute(
                         "INSERT INTO epics (id, client, project, base_branch, branch, status,"
-                        " created, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        " created, notes, carried_red) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         (
                             epic_id,
                             client,
@@ -271,6 +284,7 @@ class HubEpics:
                             protocol.EPIC_RUNNING,
                             utc_now().isoformat(),
                             notes,
+                            carried_red_json,
                         ),
                     )
                     for i, t in enumerate(tasks):
@@ -551,9 +565,37 @@ class HubEpics:
                 red += parse_red_tests(summary)
         return list(dict.fromkeys(red))
 
+    async def collect_carried_red(self, epic_id: str) -> list[str]:
+        await self._load(epic_id)
+        tasks = await self._tasks(epic_id)
+        red: list[str] = []
+        for task in tasks:
+            if task.profile != protocol.PROFILE_TESTER or task.outcome != OUTCOME_DONE:
+                continue
+            has_unfinished_dev = False
+            for other in tasks:
+                if other.profile == protocol.PROFILE_TESTER:
+                    continue
+                if task.idx in other.depends_on and other.outcome != OUTCOME_DONE:
+                    has_unfinished_dev = True
+                    break
+            if not has_unfinished_dev:
+                continue
+            if task.job_id is None:
+                continue
+            message = await self._queue.last_message(task.job_id, protocol.MSG_DONE)
+            summary = message.payload.get(protocol.PAYLOAD_SUMMARY) if message else None
+            if isinstance(summary, str):
+                red += parse_red_tests(summary)
+        return list(dict.fromkeys(red))
+
     async def _enqueue(self, epic: Epic, task: EpicTask, tasks: Sequence[EpicTask]) -> None:
         is_tester = task.profile == protocol.PROFILE_TESTER
         red = [] if is_tester else await self._red_tests_before(task, tasks)
+        if not is_tester and epic.carried_red:
+            carried = json.loads(epic.carried_red)
+            if isinstance(carried, list):
+                red = list(dict.fromkeys([t for t in carried if isinstance(t, str)] + red))
         plan_tasks = [
             PlanTask(t.title, t.task, t.model, t.profile, t.paths, t.depends_on) for t in tasks
         ]

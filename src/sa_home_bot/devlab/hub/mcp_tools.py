@@ -241,10 +241,13 @@ async def epic_submit(
     replaces: str = "",
 ) -> Any:
     carried = ""
+    carried_red: list[str] | None = None
     if replaces:
         carried = (await ctx.store.epics.view(ctx.client, replaces))[protocol.FIELD_NOTES]
+        carried_red = await ctx.store.epics.collect_carried_red(replaces)
     view = await ctx.store.epics.submit(
-        ctx.client, project, base_branch, tasks, notes=notes or carried
+        ctx.client, project, base_branch, tasks, notes=notes or carried,
+        carried_red=carried_red,
     )
     if replaces:
         await ctx.store.epics.delete(replaces)
