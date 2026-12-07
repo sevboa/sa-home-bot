@@ -164,23 +164,27 @@ async def test_owner_resume_stops_stale_architect(store):
     view = await submit(store, notes=NOTE)
     job = await claim(store)
     await ask_question(store, job.id, QUESTION)
-    await answer_architect(store)
-    view2 = await store.epics.view(CLIENT, view["id"])
-    assert view2["status"] == S.EPIC_WAITING_OWNER
-    job2 = await store.queue.get_job(job.id)
-    assert job2.status == S.STATUS_WAITING_OWNER
-    await store.epics.resume(view["id"])
-    await store.queue.post_from_client(CLIENT, job.id, S.MSG_STOP, {})
     architects = await architect_jobs(store)
-    assert len(architects) == 2
-    new_arch = architects[1]
-    assert new_arch.status == S.STATUS_QUEUED
+    assert len(architects) == 1
+    arch = architects[0]
+    assert arch.status == S.STATUS_QUEUED
+    await store.epics.resume(view["id"])
+    await store.queue.post_from_client(CLIENT, job.id, S.MSG_RESUME, {})
+    arch_after = await store.queue.get_job(arch.id)
+    assert arch_after.status == S.STATUS_STOPPED
     task_view = await store.epics.view(CLIENT, view["id"])
-    assert task_view["tasks"][0]["architect_job_id"] == new_arch.id
+    assert task_view["tasks"][0]["architect_job_id"] is None
 
 
-async def test_architect_answer_params_have_epic_locked():
-    assert S.PARAM_EPIC_LOCKED == "epic_locked"
+async def test_architect_answer_params_have_epic_locked(store):
+    await submit(store, notes=NOTE)
+    job = await claim(store)
+    await ask_question(store, job.id, QUESTION)
+    await store.epics.sync(job.id)
+    architects = await architect_jobs(store)
+    assert len(architects) == 1
+    arch = architects[0]
+    assert arch.params[S.PARAM_EPIC_LOCKED] == ["*"]
 
 
 async def test_architect_base_branch_uses_wip_if_exists(store):
