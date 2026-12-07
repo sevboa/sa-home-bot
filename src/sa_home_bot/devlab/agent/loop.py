@@ -464,6 +464,8 @@ class AgentLoop:
                     + self._overflow_hint,
                 )
             seg.steps += 1
+            if seg.green_run_steps >= 0:
+                seg.green_run_steps += 1
             seg.calls = []
             seg.skipped = 0
             seg.repeat_reason = None
