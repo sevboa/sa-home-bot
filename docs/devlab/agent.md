@@ -1292,3 +1292,10 @@ lifecycle/dist.py), и отклонял финиш. Тесты: `tests/unit/test
 подключён из конфига исполнителя, STOP архитектору-ответчику шлётся только живому заданию
 (раньше `resume` на остановленном архитекторе падал TransitionRefused).
 Тесты: `test_devlab_guard_scoped_tests.py`, `test_devlab_guard_scope.py`, `test_devlab_epic_arch_answer_stale.py`.
+
+## 2026-12-07. `write` при `write_new_only` наполняет пустой существующий файл
+
+Агент rd6h5e (sa-home-devlab) не мог наполнить пустой `src/sa_home_devlab/__init__.py`: `edit` с `old=""`
+не находит единственного вхождения, а `write` отказывал, потому что файл был до задания. Теперь
+`write` под `write_new_only` отказывает только для существующего непустого файла.
+Тест: `test_write_new_only_fills_existing_empty_file`.

@@ -126,6 +126,14 @@ async def test_write_new_only_keeps_existing_files(project, new_only, expected):
     assert ("меняй его через edit" in outcome.text) is new_only
 
 
+async def test_write_new_only_fills_existing_empty_file(project):
+    (project / "src" / "__init__.py").write_text("")
+    box = toolbox(project, write_new_only=True)
+    outcome = await box.call(TOOL_EXECUTE, {"code": "write('src/__init__.py', 'x = 1\\n')"})
+    assert (project / "src" / "__init__.py").read_text() == "x = 1\n"
+    assert "меняй его через edit" not in outcome.text
+
+
 async def test_open_write_outside_role_paths_is_reverted(project):
     box = toolbox(project, write_prefixes=("docs/",))
     code = (

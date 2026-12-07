@@ -917,7 +917,7 @@ def write(path, content):
     relative = _writable(path)
     if not isinstance(content, str):
         raise EditError("content должен быть строкой")
-    if _CONFIG.get("write_new_only") and relative in _ORIGINAL:
+    if _CONFIG.get("write_new_only") and relative in _ORIGINAL and _text(relative):
         raise EditError(
             f"файл {relative} был до задания: write() только для новых файлов, "
             "меняй его через edit(path, old, new)"
