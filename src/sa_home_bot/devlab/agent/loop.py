@@ -747,7 +747,7 @@ class AgentLoop:
         if failures:
             seg.red_runs += 1
             rejected = CODE_STEP_REJECTED if self._tools.code_mode else STEP_REJECTED
-            return rejected + "\n".join(failures)
+            return rejected + "\n" + "\n".join(failures)
         seg.red_runs = 0
         self._closed_steps |= _title_numbers(title)
         self._tools.close_steps(self._closed_steps)
@@ -779,7 +779,7 @@ class AgentLoop:
             if looped is not None:
                 return looped, None
             rejected = CODE_FINISH_REJECTED if self._tools.code_mode else FINISH_REJECTED
-            return rejected + "\n".join(failures), None
+            return rejected + "\n" + "\n".join(failures), None
         self._finish_signature, self._finish_repeats = "", 0
         await self._close_open_steps(summary.strip())
         final = summary.strip() + red_tests_block(self._guard.red_tests)
