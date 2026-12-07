@@ -482,6 +482,7 @@ class AgentLoop:
             seg.repeat_reason = None
             seg.near_hit = False
             seg.repeated = 0
+            seg.read_only_repeat = False
             asked_at = self._clock()
             quick = bool(limits.quick_params) and seg.steps <= limits.quick_steps
             extra = {**limits.params, **(limits.quick_params if quick else {})}
