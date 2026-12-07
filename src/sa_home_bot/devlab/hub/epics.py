@@ -85,6 +85,8 @@ ARCHITECT_LIVE_STATUSES = (
     protocol.STATUS_WAITING_OWNER,
 )
 ADD_PRIORITY_COLUMN = "ALTER TABLE epics ADD COLUMN priority INTEGER NOT NULL DEFAULT 0"
+CARRIED_RED_COLUMN = "carried_red"
+ADD_CARRIED_RED_COLUMN = "ALTER TABLE epics ADD COLUMN carried_red TEXT NOT NULL DEFAULT ''"
 EPIC_TASKS_COLUMNS = (
     ("architect_job_id", "architect_job_id TEXT"),
     ("architect_answers", "architect_answers INTEGER NOT NULL DEFAULT 0"),
@@ -125,6 +127,7 @@ class Epic:
     finished: str | None
     notes: str = ""
     priority: int = 0
+    carried_red: str = ""
 
 
 def _epic(row: aiosqlite.Row) -> Epic:
@@ -132,6 +135,8 @@ def _epic(row: aiosqlite.Row) -> Epic:
     data = {key: row[key] for key in keys}
     if PRIORITY_COLUMN not in keys:
         data[PRIORITY_COLUMN] = 0
+    if CARRIED_RED_COLUMN not in keys:
+        data[CARRIED_RED_COLUMN] = ""
     return Epic(**data)
 
 
@@ -252,6 +257,7 @@ class HubEpics:
         raw_tasks: Sequence[Any],
         notes: str = "",
         priority: int = 0,
+        carried_red: list[str] | None = None,
     ) -> dict[str, Any]:
         if isinstance(priority, bool) or not isinstance(priority, int):
             raise HubError("priority: целое число")
@@ -275,9 +281,11 @@ class HubEpics:
             await repos.create_branch(self._git_root, project, branch, base_branch)
             try:
                 async with self._db.transaction() as conn:
+                    carried_red_json = json.dumps(carried_red or [], ensure_ascii=False)
                     await conn.execute(
                         "INSERT INTO epics (id, client, project, base_branch, branch, status,"
-                        " created, notes, priority) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        " created, notes, priority, carried_red)"
+                        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         (
                             epic_id,
                             client,
@@ -288,6 +296,7 @@ class HubEpics:
                             utc_now().isoformat(),
                             notes,
                             priority,
+                            carried_red_json,
                         ),
                     )
                     for i, t in enumerate(tasks):
@@ -570,9 +579,37 @@ class HubEpics:
                 red += parse_red_tests(summary)
         return list(dict.fromkeys(red))
 
+    async def collect_carried_red(self, epic_id: str) -> list[str]:
+        await self._load(epic_id)
+        tasks = await self._tasks(epic_id)
+        red: list[str] = []
+        for task in tasks:
+            if task.profile != protocol.PROFILE_TESTER or task.outcome != OUTCOME_DONE:
+                continue
+            has_unfinished_dev = False
+            for other in tasks:
+                if other.profile == protocol.PROFILE_TESTER:
+                    continue
+                if task.idx in other.depends_on and other.outcome != OUTCOME_DONE:
+                    has_unfinished_dev = True
+                    break
+            if not has_unfinished_dev:
+                continue
+            if task.job_id is None:
+                continue
+            message = await self._queue.last_message(task.job_id, protocol.MSG_DONE)
+            summary = message.payload.get(protocol.PAYLOAD_SUMMARY) if message else None
+            if isinstance(summary, str):
+                red += parse_red_tests(summary)
+        return list(dict.fromkeys(red))
+
     async def _enqueue(self, epic: Epic, task: EpicTask, tasks: Sequence[EpicTask]) -> None:
         is_tester = task.profile == protocol.PROFILE_TESTER
         red = [] if is_tester else await self._red_tests_before(task, tasks)
+        if not is_tester and epic.carried_red:
+            carried = json.loads(epic.carried_red)
+            if isinstance(carried, list):
+                red = list(dict.fromkeys([t for t in carried if isinstance(t, str)] + red))
         plan_tasks = [
             PlanTask(t.title, t.task, t.model, t.profile, t.paths, t.depends_on) for t in tasks
         ]
