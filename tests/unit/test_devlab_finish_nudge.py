@@ -115,11 +115,14 @@ async def test_red_run_does_not_give_nudge(tmp_path):
     spec = AgentSpec(test_argv=RED_TEST, diff_prefixes=("src/",))
     model = ScriptedChatModel(
         edit(),
-        tool_reply(TOOL_RUN_TESTS, "t1", paths=["tests/unit/test_a.py"]),
+        tool_reply(TOOL_RUN_TESTS, "t1", paths="tests/unit/test_a.py"),
         tool_reply(TOOL_READ_FILE, "r1", path="src/app.py"),
         tool_reply(TOOL_READ_FILE, "r2", path="src/app.py"),
         tool_reply(TOOL_READ_FILE, "r3", path="src/app.py"),
         tool_reply(TOOL_FINISH, "f1", summary="готово"),
+        tool_reply(TOOL_FINISH, "f2", summary="готово"),
+        tool_reply(TOOL_FINISH, "f3", summary="готово"),
+        tool_reply(TOOL_FINISH, "f4", summary="готово"),
     )
     limits = AgentLimits(max_steps=10, finish_nudge_after=nudge_after)
     loop, _ = make_loop(tmp_path, model, spec=spec, limits=limits)
