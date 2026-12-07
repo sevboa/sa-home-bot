@@ -104,9 +104,9 @@ def task_title(task: str) -> str:
     return ""
 
 
-def owner_job_view(job: Job) -> dict[str, Any]:
+def owner_job_view(job: Job, epic_title: str | None = None) -> dict[str, Any]:
     view = job_view(job, with_task=False)
-    view[protocol.FIELD_TITLE] = task_title(job.task)
+    view[protocol.FIELD_TITLE] = epic_title if epic_title else task_title(job.task)
     return view
 
 
@@ -154,8 +154,16 @@ class HubService:
         if limit < 1:
             raise HubError("limit не меньше 1")
         pairs = await queue.inbox_all(since, min(limit, OWNER_INBOX_MAX_LIMIT))
+        job_ids = [job.id for _, job in pairs]
+        epic_task_titles = await self._store.epics.task_titles_by_job(job_ids)
         messages = [
-            {**asdict(message), protocol.FIELD_JOB: owner_job_view(job)} for message, job in pairs
+            {
+                **asdict(message),
+                protocol.FIELD_JOB: owner_job_view(
+                    job, epic_title=epic_task_titles.get(job.id)
+                ),
+            }
+            for message, job in pairs
         ]
         return {
             protocol.FIELD_MESSAGES: messages,
@@ -177,13 +185,14 @@ class HubService:
             job.params[protocol.PARAM_EPIC] for job in jobs if protocol.PARAM_EPIC in job.params
         }
         epic_totals = await self._store.epics.task_totals(epic_ids)
+        epic_task_titles = await self._store.epics.task_titles_by_job(job_ids)
         dep_ids_all: list[str] = []
         for job in jobs:
             dep_ids_all.extend(job.params.get(protocol.PARAM_DEPENDS_ON, []))
         dep_statuses = await queue.job_statuses(dep_ids_all) if dep_ids_all else {}
         views: list[dict[str, Any]] = []
         for job in jobs:
-            view = owner_job_view(job)
+            view = owner_job_view(job, epic_title=epic_task_titles.get(job.id))
             cnt, last = step_stats.get(job.id, (0, ""))
             view[protocol.FIELD_STEPS] = cnt
             view[protocol.FIELD_LAST_STEP] = clip(last, LAST_STEP_CHARS) if last else ""
@@ -211,9 +220,10 @@ class HubService:
     async def _owner_task(self, args: dict[str, Any]) -> dict[str, Any]:
         queue = self._store.queue
         job = await queue.get_job(str(args.get(protocol.FIELD_ID, "")))
+        epic_task_titles = await self._store.epics.task_titles_by_job([job.id])
         return {
             protocol.FIELD_ID: job.id,
-            protocol.FIELD_TITLE: task_title(job.task),
+            protocol.FIELD_TITLE: epic_task_titles.get(job.id) or task_title(job.task),
             protocol.FIELD_TASK: job.task,
         }
 

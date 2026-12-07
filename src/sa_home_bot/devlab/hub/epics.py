@@ -365,6 +365,16 @@ class HubEpics:
         )
         return {row["epic_id"]: row["total"] for row in await cur.fetchall()}
 
+    async def task_titles_by_job(self, job_ids: Collection[str]) -> dict[str, str]:
+        if not job_ids:
+            return {}
+        marks = ", ".join("?" for _ in job_ids)
+        cur = await self._db.conn.execute(
+            f"SELECT job_id, title FROM epic_tasks WHERE job_id IN ({marks})",
+            tuple(job_ids),
+        )
+        return {row["job_id"]: row["title"] for row in await cur.fetchall()}
+
     async def active_summaries(self) -> list[dict[str, Any]]:
         cur = await self._db.conn.execute(
             "SELECT id FROM epics WHERE status IN (?, ?) ORDER BY created",
