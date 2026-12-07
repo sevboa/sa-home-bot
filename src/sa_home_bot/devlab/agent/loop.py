@@ -621,13 +621,13 @@ class AgentLoop:
             seg.repeat_reason = REPEAT_REASON.format(call=_call_label(call.name, args))
             return REPEAT_SKIPPED, None
         if repeats and entry in seg.first_numbers and _output_shown(seg, entry):
+            if call.name in READ_ONLY_TOOLS:
+                return "содержимое выше", None
             if repeats + 1 >= self._limits.max_repeats + REPEAT_TURNS:
                 seg.repeat_reason = REPEAT_REASON.format(call=_call_label(call.name, args))
                 return REPEAT_SKIPPED, None
             seg.repeated += 1
             seg.turn_number = seg.first_numbers[entry]
-            if call.name in READ_ONLY_TOOLS:
-                return "содержимое выше", None
             template = CODE_REPEAT_TURN if self._tools.code_mode else REPEAT_TURN
             return template.format(number=seg.turn_number), None
         seg.refusal = None
