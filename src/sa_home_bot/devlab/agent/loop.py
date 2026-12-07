@@ -698,8 +698,10 @@ class AgentLoop:
                 seg.edits_since_green = 0
                 seg.nudged = False
         seg.refusal = outcome.refusal
-        if outcome.mutating and self._on_change is not None:
-            await self._on_change(f"{call.name}: {(outcome.text.splitlines() or [''])[0]}")
+        if outcome.mutating:
+            seg.edits_since_green += 1
+            if self._on_change is not None:
+                await self._on_change(f"{call.name}: {(outcome.text.splitlines() or [''])[0]}")
         if outcome.control is None:
             return outcome.text, None
         return await self._close_from_script(outcome.text, outcome.control, seg)
