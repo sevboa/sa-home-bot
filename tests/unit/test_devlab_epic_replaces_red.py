@@ -110,35 +110,48 @@ async def finish_tester(store, job_id, tests):
     )
 
 
-async def test_submit_with_replaces_red_tests_passes_them_to_first_job(store):
-    replaces = ["tests/unit/test_old.py::test_a", "tests/unit/test_old.py::test_b"]
+async def test_submit_with_replaces_carries_red_tests_from_old_epic(store):
+    old_tasks = plan(2)
+    old_tasks[0]["profile"] = S.PROFILE_TESTER
     ctx = Context(store, CLIENT)
-    await epic_submit(
-        ctx, PROJECT, BASE, plan(1), replaces_red_tests=replaces
-    )
+    old_result = await epic_submit(ctx, PROJECT, BASE, old_tasks)
+    old_epic_id = old_result["epic"]["id"]
+
+    tester_job = await claim(store)
+    await finish_tester(store, tester_job.id, ["tests/unit/test_old.py::test_a"])
+
+    new_tasks = plan(1)
+    await epic_submit(ctx, PROJECT, BASE, new_tasks, replaces=old_epic_id)
     job = await claim(store)
-    assert job.params[S.PARAM_EPIC_RED_TESTS] == replaces
+    assert job.params[S.PARAM_EPIC_RED_TESTS] == ["tests/unit/test_old.py::test_a"]
 
 
-async def test_submit_without_replaces_red_tests_has_empty_first_job(store):
+async def test_submit_without_replaces_has_empty_red_tests(store):
     ctx = Context(store, CLIENT)
     await epic_submit(ctx, PROJECT, BASE, plan(1))
     job = await claim(store)
     assert job.params[S.PARAM_EPIC_RED_TESTS] == []
 
 
-async def test_replaces_red_tests_not_duplicated_with_current_epic(store):
-    replaces = ["tests/unit/test_old.py::test_a", "tests/unit/test_shared.py::test_x"]
-    tasks = plan(3)
-    tasks[0]["profile"] = S.PROFILE_TESTER
-    tasks[2]["depends_on"] = [0]
+async def test_replaces_red_tests_merged_with_current_epic_tester(store):
+    old_tasks = plan(2)
+    old_tasks[0]["profile"] = S.PROFILE_TESTER
     ctx = Context(store, CLIENT)
-    await epic_submit(
-        ctx, PROJECT, BASE, tasks, replaces_red_tests=replaces
-    )
+    old_result = await epic_submit(ctx, PROJECT, BASE, old_tasks)
+    old_epic_id = old_result["epic"]["id"]
+
+    tester_job = await claim(store)
+    await finish_tester(store, tester_job.id, ["tests/unit/test_old.py::test_a"])
+
+    new_tasks = plan(3)
+    new_tasks[0]["profile"] = S.PROFILE_TESTER
+    new_tasks[2]["depends_on"] = [0]
+    await epic_submit(ctx, PROJECT, BASE, new_tasks, replaces=old_epic_id)
+
     tester_job = await claim(store)
     assert tester_job.params[S.PARAM_EPIC_RED_TESTS] == []
     await finish_tester(store, tester_job.id, ["tests/unit/test_shared.py::test_x"])
+
     dev_job = await claim(store)
     expected = ["tests/unit/test_old.py::test_a", "tests/unit/test_shared.py::test_x"]
     assert dev_job.params[S.PARAM_EPIC_RED_TESTS] == expected
