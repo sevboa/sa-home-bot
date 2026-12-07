@@ -246,7 +246,10 @@ class HubEpics:
         base_branch: str,
         raw_tasks: Sequence[Any],
         notes: str = "",
+        priority: int = 0,
     ) -> dict[str, Any]:
+        if isinstance(priority, bool) or not isinstance(priority, int):
+            raise HubError("priority: целое число")
         tasks = parse_tasks(raw_tasks)
         if not await self._queue.has_project(project):
             raise HubError(f"проекта {project!r} нет")
@@ -269,7 +272,7 @@ class HubEpics:
                 async with self._db.transaction() as conn:
                     await conn.execute(
                         "INSERT INTO epics (id, client, project, base_branch, branch, status,"
-                        " created, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        " created, notes, priority) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         (
                             epic_id,
                             client,
@@ -279,6 +282,7 @@ class HubEpics:
                             protocol.EPIC_RUNNING,
                             utc_now().isoformat(),
                             notes,
+                            priority,
                         ),
                     )
                     for i, t in enumerate(tasks):
