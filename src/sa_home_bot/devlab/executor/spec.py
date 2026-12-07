@@ -41,6 +41,7 @@ class AgentSection(BaseModel):
     secret_paths: list[str] = Field(default_factory=list)
     diff_prefixes: list[str] = Field(default_factory=list)
     allow_remote_models: bool = False
+    scoped_tests: bool = True
     command_timeout_s: float = Field(default=DEFAULT_COMMAND_TIMEOUT_S, gt=0)
     narrow_test_timeout_s: float = Field(default=DEFAULT_NARROW_TEST_TIMEOUT_S, gt=0)
     output_chars: int = Field(default=DEFAULT_OUTPUT_CHARS, gt=0)

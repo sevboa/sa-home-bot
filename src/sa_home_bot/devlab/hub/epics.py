@@ -48,7 +48,8 @@ CREATE TABLE IF NOT EXISTS epics (
     question TEXT NOT NULL DEFAULT '',
     created TEXT NOT NULL,
     finished TEXT,
-    notes TEXT NOT NULL DEFAULT ''
+    notes TEXT NOT NULL DEFAULT '',
+    priority INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS epic_tasks (
     epic_id TEXT NOT NULL REFERENCES epics(id),
@@ -77,6 +78,13 @@ EPIC_ID_ATTEMPTS = 20
 RESUME_AFTER_TEST_FIX = "Продолжение после ТЕСТ НЕВЕРЕН: тестер завершился."
 NOTES_COLUMN = "notes"
 ADD_NOTES_COLUMN = "ALTER TABLE epics ADD COLUMN notes TEXT NOT NULL DEFAULT ''"
+PRIORITY_COLUMN = "priority"
+ARCHITECT_LIVE_STATUSES = (
+    protocol.STATUS_QUEUED,
+    protocol.STATUS_RUNNING,
+    protocol.STATUS_WAITING_OWNER,
+)
+ADD_PRIORITY_COLUMN = "ALTER TABLE epics ADD COLUMN priority INTEGER NOT NULL DEFAULT 0"
 EPIC_TASKS_COLUMNS = (
     ("architect_job_id", "architect_job_id TEXT"),
     ("architect_answers", "architect_answers INTEGER NOT NULL DEFAULT 0"),
@@ -116,10 +124,15 @@ class Epic:
     created: str
     finished: str | None
     notes: str = ""
+    priority: int = 0
 
 
 def _epic(row: aiosqlite.Row) -> Epic:
-    return Epic(**{key: row[key] for key in row.keys()})
+    keys = set(row.keys())
+    data = {key: row[key] for key in keys}
+    if PRIORITY_COLUMN not in keys:
+        data[PRIORITY_COLUMN] = 0
+    return Epic(**data)
 
 
 def _epic_task(row: aiosqlite.Row) -> EpicTask:
@@ -238,7 +251,10 @@ class HubEpics:
         base_branch: str,
         raw_tasks: Sequence[Any],
         notes: str = "",
+        priority: int = 0,
     ) -> dict[str, Any]:
+        if isinstance(priority, bool) or not isinstance(priority, int):
+            raise HubError("priority: целое число")
         tasks = parse_tasks(raw_tasks)
         if not await self._queue.has_project(project):
             raise HubError(f"проекта {project!r} нет")
@@ -261,7 +277,7 @@ class HubEpics:
                 async with self._db.transaction() as conn:
                     await conn.execute(
                         "INSERT INTO epics (id, client, project, base_branch, branch, status,"
-                        " created, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        " created, notes, priority) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         (
                             epic_id,
                             client,
@@ -271,6 +287,7 @@ class HubEpics:
                             protocol.EPIC_RUNNING,
                             utc_now().isoformat(),
                             notes,
+                            priority,
                         ),
                     )
                     for i, t in enumerate(tasks):
@@ -417,6 +434,8 @@ class HubEpics:
                         {protocol.PAYLOAD_TEXT: "Продолжение по слову владельца."},
                         observe=False,
                     )
+                if current.architect_job_id:
+                    await self._stop_live_architect(job.client, current.architect_job_id)
                 await self._update_task(
                     epic_id,
                     current.idx,
@@ -566,7 +585,7 @@ class HubEpics:
                 task.model,
                 task.task + red_tests_note(red) + extra,
                 epic.branch,
-                0,
+                epic.priority,
                 task.profile,
                 protocol.PURPOSE_DEV,
                 extra_params={
@@ -581,6 +600,13 @@ class HubEpics:
             await conn.execute(
                 "UPDATE epic_tasks SET job_id = ? WHERE epic_id = ? AND idx = ?",
                 (job.id, epic.id, task.idx),
+            )
+
+    async def _stop_live_architect(self, client: str, architect_job_id: str) -> None:
+        architect = await self._queue.get_job(architect_job_id)
+        if architect.status in ARCHITECT_LIVE_STATUSES:
+            await self._queue.post_from_client(
+                client, architect_job_id, protocol.MSG_STOP, {}, observe=False
             )
 
     async def _job_tail(self, job: Job) -> str:
@@ -601,6 +627,13 @@ class HubEpics:
         self, epic: Epic, task: EpicTask, tasks, job: Job, reason: str
     ) -> None:
         tail = await self._job_tail(job)
+        wip_branch = protocol.WIP_BRANCH_PREFIX + job.id
+        wip_ref = protocol.HEADS_REF_PREFIX + wip_branch
+        base = (
+            wip_branch
+            if await repos.ref_exists(self._git_root, epic.project, wip_ref)
+            else epic.branch
+        )
         async with self._db.transaction() as conn:
             arch = await HubQueue._insert_agent_job(
                 conn,
@@ -608,8 +641,8 @@ class HubEpics:
                 epic.project,
                 task.model,
                 architect_task_text(epic, task, tasks, job, reason, tail),
-                epic.branch,
-                0,
+                base,
+                epic.priority,
                 protocol.PROFILE_ARCHITECT_ANSWER,
                 protocol.PURPOSE_DEV,
                 executor=job.executor,
@@ -617,6 +650,7 @@ class HubEpics:
                     protocol.PARAM_EPIC: epic.id,
                     protocol.PARAM_EPIC_INDEX: task.idx,
                     protocol.PARAM_ARCHITECT_ANSWERS: task.architect_answers,
+                    protocol.PARAM_EPIC_LOCKED: ["*"],
                 },
             )
             await conn.execute(
@@ -842,16 +876,19 @@ class HubEpics:
             if job.status == protocol.STATUS_WAITING_OWNER:
                 msg = await self._queue.last_message(job.id, protocol.MSG_QUESTION)
                 text = msg.payload.get(protocol.PAYLOAD_TEXT, "") if msg else ""
+                is_crane = bool(msg and msg.payload.get(protocol.PAYLOAD_CRANE))
                 if (
                     architect
+                    and not is_crane
                     and epic.notes
                     and task.architect_answers < protocol.EPIC_MAX_ARCHITECT_ANSWERS
                     and task.architect_job_id is None
                 ):
                     await self._architect_job(epic, task, tasks, job, text)
-                elif not architect:
+                elif not architect or is_crane:
                     await self._wait(epic, job, text)
             if task.architect_job_id and job.status != protocol.STATUS_WAITING_OWNER:
+                await self._stop_live_architect(job.client, task.architect_job_id)
                 await self._update_task(epic.id, task.idx, architect_job_id=None)
             if task.outcome:
                 await self._update_task(epic.id, task.idx, outcome="", marked=None)

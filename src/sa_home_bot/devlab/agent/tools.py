@@ -142,11 +142,11 @@ def changed_test_files(digests: Mapping[str, str]) -> list[str]:
     return sorted(
         path
         for path, digest in digests.items()
-        if digest and _is_test_file(PurePosixPath(path).name)
+        if digest and is_test_file(PurePosixPath(path).name)
     )
 
 
-def _is_test_file(name: str) -> bool:
+def is_test_file(name: str) -> bool:
     return name.endswith(".py") and (name.startswith("test_") or name.endswith("_test.py"))
 
 

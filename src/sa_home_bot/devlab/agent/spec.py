@@ -27,6 +27,7 @@ class AgentSpec:
     diff_prefixes: tuple[str, ...] = ()
     write_prefixes: tuple[str, ...] = ()
     allow_no_changes: bool = False
+    scoped_tests: bool = False
     expect_red: bool = False
     write_new_only: bool = False
     plan_check: bool = False
@@ -64,6 +65,7 @@ class AgentSpec:
             forbidden_paths=tuple(section.forbidden_paths),
             secret_paths=tuple(section.secret_paths),
             diff_prefixes=tuple(section.diff_prefixes),
+            scoped_tests=section.scoped_tests,
             write_prefixes=(),
             command_timeout_s=section.command_timeout_s,
             test_timeout_s=test.timeout_s,

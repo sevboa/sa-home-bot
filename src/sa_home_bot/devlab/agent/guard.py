@@ -14,7 +14,7 @@ from sa_home_bot.devlab.agent.sandbox import (
     reported_failures,
 )
 from sa_home_bot.devlab.agent.spec import AgentSpec
-from sa_home_bot.devlab.agent.tools import changed_test_files, without_xdist
+from sa_home_bot.devlab.agent.tools import changed_test_files, is_test_file, without_xdist
 from sa_home_bot.devlab.hub.epic_plan import PlanTask, check_plan, plan_test_files
 from sa_home_bot.devlab.hub.task_parts import compose_task, part_reasons
 from sa_home_bot.devlab.protocol import RED_TESTS_ITEM, RED_TESTS_MARKER
@@ -28,6 +28,12 @@ PhaseListener = Callable[[bool], None]
 PLANS_DIR = "plans/"
 PLAN_SUFFIX = ".json"
 PLAN_FIELDS = ("title", "paths")
+SOURCE_ROOT = "src/"
+TESTS_ROOT = "tests/"
+PY_SUFFIX = ".py"
+PACKAGE_INIT = ".__init__"
+FULL_RUN_FILES = ("conftest.py", "pyproject.toml", "pytest.ini", "setup.cfg")
+GREP_NO_MATCH_EXIT = 1
 COLLECT_ARGS = ("--collect-only", "-q")
 COLLECT_BROKEN = (
     "тест не собирается (ошибка на уровне модуля), а тесты до кода обязаны собираться:\n"
@@ -78,6 +84,22 @@ def _plan_tasks(name: str, raw: bytes) -> tuple[list[PlanTask], str]:
             )
         )
     return tasks, ""
+
+
+def _forces_full_run(path: str) -> bool:
+    name = PurePosixPath(path).name
+    if name in FULL_RUN_FILES:
+        return True
+    return path.startswith(TESTS_ROOT) and name.endswith(PY_SUFFIX) and not is_test_file(name)
+
+
+def _is_source_module(path: str) -> bool:
+    return path.startswith(SOURCE_ROOT) and path.endswith(PY_SUFFIX)
+
+
+def _module_of(path: str) -> str:
+    dotted = path[len(SOURCE_ROOT) : -len(PY_SUFFIX)].replace("/", ".")
+    return dotted.removesuffix(PACKAGE_INIT)
 
 
 def _is_list_of(value: object, kind: type) -> bool:
@@ -214,9 +236,10 @@ class FinishGuard:
                 own = await self._own_test_files() if spec.test_argv else []
                 if own:
                     failures += await self._uncollectable(own)
-                if spec.test_argv:
+                targets = await self._scoped_targets(own) if spec.scoped_tests else None
+                if spec.test_argv and targets != []:
                     ignored = [f"--ignore={path}" for path in own]
-                    argv = [*spec.test_argv, *await self._skip_args(), *ignored]
+                    argv = [*spec.test_argv, *await self._skip_args(), *ignored, *(targets or [])]
                     result = await self._sandbox.exec(argv, spec.test_timeout_s)
                     if not result.ok:
                         blame_failures = await self._categorize_failures(result)
@@ -235,6 +258,40 @@ class FinishGuard:
             if self._on_phase is not None:
                 self._on_phase(False)
         return failures
+
+    async def _scoped_targets(self, own: list[str]) -> list[str] | None:
+        digests = await self._sandbox.changed_digests()
+        alive = [path for path, digest in digests.items() if digest]
+        if any(_forces_full_run(path) for path in digests):
+            return None
+        excluded = set(own) | set(self._spec.skip_tests)
+        targets = {path for path in alive if is_test_file(PurePosixPath(path).name)}
+        modules = [_module_of(path) for path in digests if _is_source_module(path)]
+        if modules:
+            importers = await self._importing_tests(modules)
+            if importers is None:
+                return None
+            targets |= importers
+        return sorted(targets - excluded)
+
+    async def _importing_tests(self, modules: list[str]) -> set[str] | None:
+        patterns: list[str] = []
+        for module in modules:
+            parent, _, _ = module.rpartition(".")
+            patterns += ["-e", module]
+            if parent:
+                patterns += ["-e", f"from {parent} import"]
+        argv = ["grep", "-rlF", "--include=*.py", *patterns, TESTS_ROOT]
+        result = await self._sandbox.exec(argv, self._spec.command_timeout_s)
+        if result.exit_code == GREP_NO_MATCH_EXIT:
+            return set()
+        if not result.ok:
+            return None
+        return {
+            line.strip()
+            for line in result.output.splitlines()
+            if is_test_file(PurePosixPath(line.strip()).name)
+        }
 
     async def _categorize_failures(self, result: ExecResult) -> str | None:
         if result.timed_out or result.exit_code != PYTEST_FAILED_EXIT:
@@ -320,14 +377,49 @@ class FinishGuard:
                 )
         return failures + await self._checks()
 
+    @staticmethod
+    def _path_in_scope(path: str, scope: str) -> bool:
+        if scope.endswith("/"):
+            return path.startswith(scope)
+        if fnmatch.fnmatch(path, scope):
+            return True
+        return path.startswith(scope + "/")
+
+    async def _scoped_check_argv(self, argv: tuple[str, ...]) -> list[str] | None:
+        if argv[0] != "ruff":
+            return list(argv)
+        digests = await self._sandbox.changed_digests()
+        py_files = [p for p, digest in digests.items() if digest and p.endswith(".py")]
+        if not py_files:
+            return None
+        rest = list(argv[1:])
+        subcmd_idx = next((i for i, a in enumerate(rest) if not a.startswith("-")), None)
+        if subcmd_idx is None:
+            return list(argv)
+        subcmd = rest[subcmd_idx]
+        check_paths = [a for a in rest[subcmd_idx + 1:] if not a.startswith("-")]
+        if not check_paths:
+            return list(argv)
+        scoped = [
+            p for p in py_files
+            if any(self._path_in_scope(p, cp) for cp in check_paths)
+        ]
+        if not scoped:
+            return None
+        flags = [a for a in rest if a.startswith("-")]
+        return [argv[0], subcmd] + flags + scoped
+
     async def _checks(self) -> list[str]:
         spec = self._spec
         failures: list[str] = []
         for argv in spec.checks:
-            result = await self._sandbox.exec(argv, spec.command_timeout_s)
+            scoped = await self._scoped_check_argv(argv)
+            if scoped is None:
+                continue
+            result = await self._sandbox.exec(scoped, spec.command_timeout_s)
             if not result.ok:
                 failures.append(
-                    f"страж {' '.join(argv)} красный:\n"
+                    f"страж {' '.join(scoped)} красный:\n"
                     + result.summary(spec.output_chars, spec.command_timeout_s)
                 )
         return failures
