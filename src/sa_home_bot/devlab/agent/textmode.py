@@ -71,6 +71,27 @@ def reply_code(content: str) -> str | None:
     return code if code.strip() else None
 
 
+
+
+def _parse_tool_calls(content: str) -> str | None:
+    matches = TOOL_CALL_RE.findall(content)
+    if not matches:
+        return None
+    lines = []
+    for func_name, params_str in matches:
+        params = PARAM_RE.findall(params_str)
+        if not params:
+            return None
+        args = []
+        for key, value in params:
+            value = value.strip()
+            if value.isdigit():
+                args.append(f"{key}={value}")
+            else:
+                args.append(f"{key}={value!r}")
+        lines.append(f"print({func_name}({', '.join(args)}))")
+    return '\n'.join(lines)
+
 def text_reply(reply: ModelReply, step: int) -> ModelReply:
     if reply.tool_calls:
         return reply
