@@ -83,7 +83,9 @@ def _parse_tool_calls(content: str) -> str | None:
     if not matches:
         return None
     lines = []
-    for func_name, params_str in matches:
+    for match in matches:
+        func_name = match[0]
+        params_str = match[1]
         params = PARAM_RE.findall(params_str)
         if not params:
             return None
