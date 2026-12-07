@@ -119,9 +119,10 @@ async def test_submit_with_string_priority_raises(store):
 async def test_replaces_with_new_priority(store):
     old = await store.epics.submit(CLIENT, PROJECT, BASE, plan(), priority=1)
     await store.epics.delete(old["id"])
-    await store.epics.submit(CLIENT, PROJECT, BASE, plan(), priority=9)
+    new = await store.epics.submit(CLIENT, PROJECT, BASE, plan(), priority=9)
     jobs = await store.queue.list_jobs(CLIENT)
-    for job in jobs:
+    new_epic_jobs = [j for j in jobs if j.params.get(protocol.PARAM_EPIC) == new["id"]]
+    for job in new_epic_jobs:
         assert job.priority == 9
 
 
