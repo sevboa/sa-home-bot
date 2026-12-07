@@ -470,6 +470,7 @@ class AgentLoop:
                 and seg.edits_since_green == 0
                 and not seg.nudged
             ):
+                print(f"DEBUG: Nudge injected at step {seg.steps}, green_run_steps={seg.green_run_steps}")
                 seg.nudged = True
                 messages.append({"role": "user", "content": FINISH_NUDGE})
             seg.steps += 1
