@@ -80,6 +80,7 @@ def agent_limits(cfg: DevlabConfig) -> AgentLimits:
         max_tokens=cfg.agent_max_tokens,
         context_tokens=cfg.agent_context_tokens,
         reply_tokens=cfg.agent_reply_tokens,
+        finish_nudge_after=cfg.agent_finish_nudge_after,
     )
 
 

@@ -210,6 +210,32 @@ async def test_architect_base_branch_uses_epic_branch_without_wip(store):
     assert architects[0].base_branch == view["branch"]
 
 
+async def test_owner_answer_on_stopped_architect_no_exception(store):
+    view = await submit(store, notes=NOTE)
+    job = await claim(store)
+    await ask_question(store, job.id, QUESTION)
+    architects = await architect_jobs(store)
+    assert len(architects) == 1
+    arch = architects[0]
+    await store.queue.post_from_client(CLIENT, arch.id, S.MSG_STOP, {})
+    await store.queue.post_from_client(CLIENT, job.id, S.MSG_ANSWER, {S.PAYLOAD_TEXT: ANSWER})
+    task_view = await store.epics.view(CLIENT, view["id"])
+    assert task_view["tasks"][0]["architect_job_id"] is None
+
+
+async def test_owner_resume_on_stopped_architect_no_exception(store):
+    view = await submit(store, notes=NOTE)
+    job = await claim(store)
+    await ask_question(store, job.id, QUESTION)
+    architects = await architect_jobs(store)
+    assert len(architects) == 1
+    arch = architects[0]
+    await store.queue.post_from_client(CLIENT, arch.id, S.MSG_STOP, {})
+    await store.epics.resume(view["id"])
+    task_view = await store.epics.view(CLIENT, view["id"])
+    assert task_view["tasks"][0]["architect_job_id"] != arch.id
+
+
 async def test_crane_question_goes_to_owner_without_architect(store):
     view = await submit(store, notes=NOTE)
     job = await claim(store)

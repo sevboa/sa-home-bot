@@ -1277,3 +1277,17 @@ lifecycle/dist.py), и отклонял финиш. Тесты: `tests/unit/test
 причина — следующей строкой. Повторное чтение неизменённого файла возвращает «содержимое выше» без
 стоп-крана на третьем повторе. Тесты: `test_devlab_finish_nudge.py`, `test_devlab_read_reread.py`,
 `test_devlab_agent_guard.py`, `test_devlab_agent.py`.
+
+## 2026-12-07. Финиш гоняет только затронутые тесты (`scoped_tests`)
+
+Полный pytest на финише занимал 4–7 мин из 6–10 мин задания (u9x4kw: 286 с стража при 0,9 мин модели).
+Теперь `FinishGuard.verify_green` при `[agent] scoped_tests = true` (по умолчанию для проектов)
+запускает только изменённые тест-файлы и тесты, которые импортируют изменённые модули `src/`
+(поиск `grep -rlF` по `tests/`: полное имя модуля и `from <пакет> import`). Правка только в
+документации тестов не запускает. Полный набор идёт, если изменён `conftest.py`, `pyproject.toml`,
+`pytest.ini`, `setup.cfg` или нетестовый .py в `tests/` (фейки, support), и если grep упал.
+Полный прогон остаётся за финальной проверкой эпика и `devlab-test`. Заодно: ruff-сужение
+стража не передаёт удалённые файлы (пустой дайджест), `agent_finish_nudge_after` (по умолчанию 3)
+подключён из конфига исполнителя, STOP архитектору-ответчику шлётся только живому заданию
+(раньше `resume` на остановленном архитекторе падал TransitionRefused).
+Тесты: `test_devlab_guard_scoped_tests.py`, `test_devlab_guard_scope.py`, `test_devlab_epic_arch_answer_stale.py`.

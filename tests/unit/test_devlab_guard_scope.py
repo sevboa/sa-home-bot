@@ -10,7 +10,10 @@ from sa_home_bot.devlab.agent.spec import AgentSpec
 class ScopeSandbox(LocalSandbox):
     def __init__(self, root, changed, exec_result=None):
         super().__init__(root)
-        self._changed = changed
+        if isinstance(changed, dict):
+            self._digests = changed
+        else:
+            self._digests = {p: "x" for p in changed}
         self._exec_result = exec_result or ExecResult(0, "ok")
         self.exec_argv_list = []
 
@@ -19,7 +22,10 @@ class ScopeSandbox(LocalSandbox):
         return self._exec_result
 
     async def changed_paths(self):
-        return list(self._changed)
+        return list(self._digests)
+
+    async def changed_digests(self):
+        return dict(self._digests)
 
 
 @pytest.mark.asyncio
@@ -73,3 +79,24 @@ async def test_ruff_failure_causes_guard_refusal(tmp_path):
     failures = await guard.verify_green()
     assert len(failures) == 1
     assert "ruff" in failures[0]
+
+
+@pytest.mark.asyncio
+async def test_ruff_excludes_deleted_files(tmp_path):
+    sandbox = ScopeSandbox(tmp_path, {"src/a.py": "x", "src/gone.py": ""})
+    spec = AgentSpec(checks=(("ruff", "check", "src", "tests"),))
+    guard = FinishGuard(sandbox, spec)
+    await guard.verify_green()
+    ruff_calls = [argv for argv in sandbox.exec_argv_list if argv[0] == "ruff"]
+    assert len(ruff_calls) == 1
+    assert ruff_calls[0] == ["ruff", "check", "src/a.py"]
+
+
+@pytest.mark.asyncio
+async def test_ruff_skipped_when_only_deleted_files(tmp_path):
+    sandbox = ScopeSandbox(tmp_path, {"src/gone.py": ""})
+    spec = AgentSpec(checks=(("ruff", "check", "src", "tests"),))
+    guard = FinishGuard(sandbox, spec)
+    await guard.verify_green()
+    ruff_calls = [argv for argv in sandbox.exec_argv_list if argv[0] == "ruff"]
+    assert len(ruff_calls) == 0

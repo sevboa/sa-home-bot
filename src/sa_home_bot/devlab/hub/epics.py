@@ -79,6 +79,11 @@ RESUME_AFTER_TEST_FIX = "Продолжение после ТЕСТ НЕВЕРЕ
 NOTES_COLUMN = "notes"
 ADD_NOTES_COLUMN = "ALTER TABLE epics ADD COLUMN notes TEXT NOT NULL DEFAULT ''"
 PRIORITY_COLUMN = "priority"
+ARCHITECT_LIVE_STATUSES = (
+    protocol.STATUS_QUEUED,
+    protocol.STATUS_RUNNING,
+    protocol.STATUS_WAITING_OWNER,
+)
 ADD_PRIORITY_COLUMN = "ALTER TABLE epics ADD COLUMN priority INTEGER NOT NULL DEFAULT 0"
 EPIC_TASKS_COLUMNS = (
     ("architect_job_id", "architect_job_id TEXT"),
@@ -430,13 +435,7 @@ class HubEpics:
                         observe=False,
                     )
                 if current.architect_job_id:
-                    await self._queue.post_from_client(
-                        job.client,
-                        current.architect_job_id,
-                        protocol.MSG_STOP,
-                        {},
-                        observe=False,
-                    )
+                    await self._stop_live_architect(job.client, current.architect_job_id)
                 await self._update_task(
                     epic_id,
                     current.idx,
@@ -601,6 +600,13 @@ class HubEpics:
             await conn.execute(
                 "UPDATE epic_tasks SET job_id = ? WHERE epic_id = ? AND idx = ?",
                 (job.id, epic.id, task.idx),
+            )
+
+    async def _stop_live_architect(self, client: str, architect_job_id: str) -> None:
+        architect = await self._queue.get_job(architect_job_id)
+        if architect.status in ARCHITECT_LIVE_STATUSES:
+            await self._queue.post_from_client(
+                client, architect_job_id, protocol.MSG_STOP, {}, observe=False
             )
 
     async def _job_tail(self, job: Job) -> str:
@@ -882,9 +888,7 @@ class HubEpics:
                 elif not architect or is_crane:
                     await self._wait(epic, job, text)
             if task.architect_job_id and job.status != protocol.STATUS_WAITING_OWNER:
-                await self._queue.post_from_client(
-                    job.client, task.architect_job_id, protocol.MSG_STOP, {}, observe=False
-                )
+                await self._stop_live_architect(job.client, task.architect_job_id)
                 await self._update_task(epic.id, task.idx, architect_job_id=None)
             if task.outcome:
                 await self._update_task(epic.id, task.idx, outcome="", marked=None)
