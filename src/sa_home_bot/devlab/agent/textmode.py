@@ -21,7 +21,9 @@ OPEN_BLOCK = re.compile(r"```(?:python|py)?[ \t]*\n(.*)\Z", re.S)
 TOOL_CALL_RE = re.compile(
     rf"{re.escape(OPEN)}\s*<function=(\w+)>((?:\s*<parameter=(\w+)>.*?</parameter>)*)\s*</function>\s*{re.escape(CLOSE)}",
     re.S,
-)PARAM_RE = re.compile(r"<parameter=(\w+)>(.*?)</parameter>", re.S)
+)
+
+PARAM_RE = re.compile(r"<parameter=(\w+)>(.*?)</parameter>", re.S)
 
 
 def _functions(tools: list[dict[str, Any]]) -> str:
