@@ -48,7 +48,8 @@ CREATE TABLE IF NOT EXISTS epics (
     question TEXT NOT NULL DEFAULT '',
     created TEXT NOT NULL,
     finished TEXT,
-    notes TEXT NOT NULL DEFAULT ''
+    notes TEXT NOT NULL DEFAULT '',
+    priority INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS epic_tasks (
     epic_id TEXT NOT NULL REFERENCES epics(id),
@@ -77,6 +78,8 @@ EPIC_ID_ATTEMPTS = 20
 RESUME_AFTER_TEST_FIX = "Продолжение после ТЕСТ НЕВЕРЕН: тестер завершился."
 NOTES_COLUMN = "notes"
 ADD_NOTES_COLUMN = "ALTER TABLE epics ADD COLUMN notes TEXT NOT NULL DEFAULT ''"
+PRIORITY_COLUMN = "priority"
+ADD_PRIORITY_COLUMN = "ALTER TABLE epics ADD COLUMN priority INTEGER NOT NULL DEFAULT 0"
 EPIC_TASKS_COLUMNS = (
     ("architect_job_id", "architect_job_id TEXT"),
     ("architect_answers", "architect_answers INTEGER NOT NULL DEFAULT 0"),
@@ -116,10 +119,15 @@ class Epic:
     created: str
     finished: str | None
     notes: str = ""
+    priority: int = 0
 
 
 def _epic(row: aiosqlite.Row) -> Epic:
-    return Epic(**{key: row[key] for key in row.keys()})
+    keys = set(row.keys())
+    data = {key: row[key] for key in keys}
+    if PRIORITY_COLUMN not in keys:
+        data[PRIORITY_COLUMN] = 0
+    return Epic(**data)
 
 
 def _epic_task(row: aiosqlite.Row) -> EpicTask:
@@ -238,7 +246,10 @@ class HubEpics:
         base_branch: str,
         raw_tasks: Sequence[Any],
         notes: str = "",
+        priority: int = 0,
     ) -> dict[str, Any]:
+        if isinstance(priority, bool) or not isinstance(priority, int):
+            raise HubError("priority: целое число")
         tasks = parse_tasks(raw_tasks)
         if not await self._queue.has_project(project):
             raise HubError(f"проекта {project!r} нет")
@@ -261,7 +272,7 @@ class HubEpics:
                 async with self._db.transaction() as conn:
                     await conn.execute(
                         "INSERT INTO epics (id, client, project, base_branch, branch, status,"
-                        " created, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        " created, notes, priority) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         (
                             epic_id,
                             client,
@@ -271,6 +282,7 @@ class HubEpics:
                             protocol.EPIC_RUNNING,
                             utc_now().isoformat(),
                             notes,
+                            priority,
                         ),
                     )
                     for i, t in enumerate(tasks):
@@ -566,7 +578,7 @@ class HubEpics:
                 task.model,
                 task.task + red_tests_note(red) + extra,
                 epic.branch,
-                0,
+                epic.priority,
                 task.profile,
                 protocol.PURPOSE_DEV,
                 extra_params={
@@ -609,7 +621,7 @@ class HubEpics:
                 task.model,
                 architect_task_text(epic, task, tasks, job, reason, tail),
                 epic.branch,
-                0,
+                epic.priority,
                 protocol.PROFILE_ARCHITECT_ANSWER,
                 protocol.PURPOSE_DEV,
                 executor=job.executor,
