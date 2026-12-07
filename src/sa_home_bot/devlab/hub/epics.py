@@ -78,6 +78,8 @@ EPIC_ID_ATTEMPTS = 20
 RESUME_AFTER_TEST_FIX = "Продолжение после ТЕСТ НЕВЕРЕН: тестер завершился."
 NOTES_COLUMN = "notes"
 ADD_NOTES_COLUMN = "ALTER TABLE epics ADD COLUMN notes TEXT NOT NULL DEFAULT ''"
+PRIORITY_COLUMN = "priority"
+ADD_PRIORITY_COLUMN = "ALTER TABLE epics ADD COLUMN priority INTEGER NOT NULL DEFAULT 0"
 EPIC_TASKS_COLUMNS = (
     ("architect_job_id", "architect_job_id TEXT"),
     ("architect_answers", "architect_answers INTEGER NOT NULL DEFAULT 0"),
@@ -117,10 +119,15 @@ class Epic:
     created: str
     finished: str | None
     notes: str = ""
+    priority: int = 0""
 
 
 def _epic(row: aiosqlite.Row) -> Epic:
-    return Epic(**{key: row[key] for key in row.keys()})
+    keys = set(row.keys())
+    data = {key: row[key] for key in keys}
+    if PRIORITY_COLUMN not in keys:
+        data[PRIORITY_COLUMN] = 0
+    return Epic(**data)
 
 
 def _epic_task(row: aiosqlite.Row) -> EpicTask:
