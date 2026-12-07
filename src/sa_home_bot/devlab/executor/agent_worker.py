@@ -771,7 +771,7 @@ class AgentWorker(WorkerLoops):
                 await self._park_for_restart(run, result.dialog)
             else:
                 usage = {**spend.take_report(), protocol.PAYLOAD_MODEL: job.model}
-                await self._park(run, result.dialog, usage)
+                await self._park(run, result.dialog, usage, result.crane)
             return
         if result.status is AgentStatus.FINISHED:
             self._notes_of(job.id).discard()
@@ -799,7 +799,9 @@ class AgentWorker(WorkerLoops):
         except Exception as exc:
             log.warning("Контейнер задания %s не остановлен: %s", run.job.id, self.scrub(str(exc)))
 
-    async def _park(self, run: JobRun, dialog: Dialog, usage: dict[str, Any]) -> None:
+    async def _park(
+        self, run: JobRun, dialog: Dialog, usage: dict[str, Any], result_crane: Crane | None = None
+    ) -> None:
         job = run.job
         assert run.repo is not None and run.sandbox is not None
         save_model(dialog, run.root / DIALOG_FILE)
@@ -811,8 +813,11 @@ class AgentWorker(WorkerLoops):
         asked_at = self._busy.waiting_since()[job.id]
         parked = {**self._state.parked, job.id: ParkedEntry(job=asdict(job), asked_at=asked_at)}
         self._save(job=None, parked=parked)
+        crane_payload = {protocol.PAYLOAD_CRANE: True} if result_crane else {}
         await self.send(
-            job.id, protocol.MSG_QUESTION, {protocol.PAYLOAD_TEXT: dialog.question, **usage}
+            job.id,
+            protocol.MSG_QUESTION,
+            {protocol.PAYLOAD_TEXT: dialog.question, **usage, **crane_payload},
         )
 
     async def _park_for_restart(self, run: JobRun, dialog: Dialog) -> None:

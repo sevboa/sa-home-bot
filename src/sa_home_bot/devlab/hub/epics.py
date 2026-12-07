@@ -429,6 +429,14 @@ class HubEpics:
                         {protocol.PAYLOAD_TEXT: "Продолжение по слову владельца."},
                         observe=False,
                     )
+                if current.architect_job_id:
+                    await self._queue.post_from_client(
+                        job.client,
+                        current.architect_job_id,
+                        protocol.MSG_STOP,
+                        {},
+                        observe=False,
+                    )
                 await self._update_task(
                     epic_id,
                     current.idx,
@@ -613,6 +621,13 @@ class HubEpics:
         self, epic: Epic, task: EpicTask, tasks, job: Job, reason: str
     ) -> None:
         tail = await self._job_tail(job)
+        wip_branch = protocol.WIP_BRANCH_PREFIX + job.id
+        wip_ref = protocol.HEADS_REF_PREFIX + wip_branch
+        base = (
+            wip_branch
+            if await repos.ref_exists(self._git_root, epic.project, wip_ref)
+            else epic.branch
+        )
         async with self._db.transaction() as conn:
             arch = await HubQueue._insert_agent_job(
                 conn,
@@ -620,7 +635,7 @@ class HubEpics:
                 epic.project,
                 task.model,
                 architect_task_text(epic, task, tasks, job, reason, tail),
-                epic.branch,
+                base,
                 epic.priority,
                 protocol.PROFILE_ARCHITECT_ANSWER,
                 protocol.PURPOSE_DEV,
@@ -629,6 +644,7 @@ class HubEpics:
                     protocol.PARAM_EPIC: epic.id,
                     protocol.PARAM_EPIC_INDEX: task.idx,
                     protocol.PARAM_ARCHITECT_ANSWERS: task.architect_answers,
+                    protocol.PARAM_EPIC_LOCKED: ["*"],
                 },
             )
             await conn.execute(
@@ -854,16 +870,21 @@ class HubEpics:
             if job.status == protocol.STATUS_WAITING_OWNER:
                 msg = await self._queue.last_message(job.id, protocol.MSG_QUESTION)
                 text = msg.payload.get(protocol.PAYLOAD_TEXT, "") if msg else ""
+                is_crane = bool(msg and msg.payload.get(protocol.PAYLOAD_CRANE))
                 if (
                     architect
+                    and not is_crane
                     and epic.notes
                     and task.architect_answers < protocol.EPIC_MAX_ARCHITECT_ANSWERS
                     and task.architect_job_id is None
                 ):
                     await self._architect_job(epic, task, tasks, job, text)
-                elif not architect:
+                elif not architect or is_crane:
                     await self._wait(epic, job, text)
             if task.architect_job_id and job.status != protocol.STATUS_WAITING_OWNER:
+                await self._queue.post_from_client(
+                    job.client, task.architect_job_id, protocol.MSG_STOP, {}, observe=False
+                )
                 await self._update_task(epic.id, task.idx, architect_job_id=None)
             if task.outcome:
                 await self._update_task(epic.id, task.idx, outcome="", marked=None)
