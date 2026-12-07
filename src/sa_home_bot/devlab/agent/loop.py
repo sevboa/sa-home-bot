@@ -172,6 +172,7 @@ class AgentLimits:
     finish_nudge_after: int = 0
     context_tokens: int = 16000
     reply_tokens: int = 2000
+    reply_cap_tokens: int = 0
     keep_recent: int = 4
     quick_steps: int = 0
     quick_params: dict[str, Any] = field(default_factory=dict)
@@ -485,6 +486,8 @@ class AgentLoop:
             asked_at = self._clock()
             quick = bool(limits.quick_params) and seg.steps <= limits.quick_steps
             extra = {**limits.params, **(limits.quick_params if quick else {})}
+            if limits.reply_cap_tokens:
+                extra = {**extra, "max_tokens": limits.reply_cap_tokens}
             try:
                 reply = await (
                     self._model.complete(messages, self._tools.definitions, extra=extra)

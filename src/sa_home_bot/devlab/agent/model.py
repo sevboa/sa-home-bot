@@ -238,8 +238,15 @@ def parse_reply(data: Any, step: int = 0) -> ModelReply:
             message = data["choices"][0]["message"]
             calls = parse_calls(message, step)
             usage = data.get("usage") or {}
+            content = str(message.get("content") or "")
+            finish_reason = data["choices"][0].get("finish_reason")
+            if finish_reason == "length":
+                content += (
+                    "\n\n[ответ обрезан по потолку длины — пиши короче, "
+                    "большие файлы пиши по частям]"
+                )
             return ModelReply(
-                content=str(message.get("content") or ""),
+                content=content,
                 tool_calls=calls,
                 tokens_in=int(usage.get("prompt_tokens") or 0),
                 tokens_out=int(usage.get("completion_tokens") or 0),
