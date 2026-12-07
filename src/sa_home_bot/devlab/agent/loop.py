@@ -693,6 +693,10 @@ class AgentLoop:
             return f"ошибка инструмента: {type(exc).__name__}: {exc}", None
         if outcome.green is not None:
             seg.red_runs = _red_streak(seg, outcome.green, outcome.tests)
+            if outcome.green:
+                seg.green_run_steps = 0
+                seg.edits_since_green = 0
+                seg.nudged = False
         seg.refusal = outcome.refusal
         if outcome.mutating and self._on_change is not None:
             await self._on_change(f"{call.name}: {(outcome.text.splitlines() or [''])[0]}")
