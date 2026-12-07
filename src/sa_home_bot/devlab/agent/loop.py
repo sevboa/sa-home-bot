@@ -463,6 +463,14 @@ class AgentLoop:
                     )
                     + self._overflow_hint,
                 )
+            if (
+                limits.finish_nudge_after
+                and seg.green_run_steps >= limits.finish_nudge_after
+                and seg.edits_since_green == 0
+                and not seg.nudged
+            ):
+                seg.nudged = True
+                messages.append({"role": "user", "content": FINISH_NUDGE})
             seg.steps += 1
             if seg.green_run_steps >= 0:
                 seg.green_run_steps += 1
