@@ -22,6 +22,7 @@ from sa_home_bot.devlab.agent.tools import (
     TOOL_LIST_FILES,
     ToolBox,
 )
+from tests.unit.support.draft_script import python_patch
 from tests.unit.support.fakes import ScriptedChatModel, tool_reply
 
 GREEN_TEST = (sys.executable, "-c", "import sys; sys.exit(0)")
@@ -116,6 +117,21 @@ async def test_expression_series_with_changing_number_trips_near_repeat(tmp_path
     model = ScriptedChatModel(*grep_calls(limit + 2), tool_reply(TOOL_FINISH, "cf", summary="d"))
     result = await make_loop(tmp_path, model, code_mode=True).run("rules", "task")
     assert result.crane is Crane.REPEAT
+
+
+async def test_paging_through_file_with_new_output_is_not_near_repeat(tmp_path, monkeypatch):
+    python_patch(monkeypatch)
+    limit = AgentLimits().max_near_repeats
+    pages = [
+        tool_reply(TOOL_EXECUTE, f"p{n}", code=f'print(read("src/long.py", {n}, {n + 1}))')
+        for n in range(1, limit + 3)
+    ]
+    model = ScriptedChatModel(*pages, tool_reply(TOOL_FINISH, "cf", summary="d"))
+    loop = make_loop(tmp_path, model, code_mode=True)
+    lines = "".join(f"line_{chr(97 + n)} = '{chr(97 + n) * 3}'\n" for n in range(limit + 3))
+    (tmp_path / "src" / "long.py").write_text(lines)
+    result = await loop.run("rules", "task")
+    assert result.status is AgentStatus.FINISHED
 
 
 async def test_expression_series_broken_by_edit_is_not_near_repeat(tmp_path):

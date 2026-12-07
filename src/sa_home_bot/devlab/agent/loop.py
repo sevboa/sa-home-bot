@@ -224,6 +224,7 @@ class Segment:
     near_count: int = 0
     near_number: int = 0
     near_hit: bool = False
+    near_output: str = ""
     turn_number: int = 0
     turn_message: dict[str, Any] | None = None
     repeat_reason: str | None = None
@@ -642,6 +643,7 @@ class AgentLoop:
             return template.format(number=seg.turn_number), None
         seg.refusal = None
         text, summary = await self._run_tool(call, args, seg)
+        self._note_near_output(text, seg)
         if call.name not in READ_ONLY_TOOLS:
             seg.tree_fingerprint = None
         repeated = self._refusal_repeat(seg, entry)
@@ -692,6 +694,12 @@ class AgentLoop:
         repeats = seg.recent_calls.count(entry)
         seg.recent_calls = [*seg.recent_calls, entry][-RECENT_CALLS_WINDOW:]
         return repeats, entry
+
+    def _note_near_output(self, text: str, seg: Segment) -> None:
+        output = NUMBERS.sub("", text)
+        if seg.near_count > 1 and output != seg.near_output:
+            seg.near_count = 1
+        seg.near_output = output
 
     def _count_near(self, call: ToolCall, args: dict[str, Any], seg: Segment) -> bool:
         near = _near_key(self._tools.script_code(call.name, args))
