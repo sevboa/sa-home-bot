@@ -97,6 +97,8 @@ def text_reply(reply: ModelReply, step: int) -> ModelReply:
         return reply
     code = reply_code(reply.content)
     if code is None:
+        code = _parse_tool_calls(reply.content)
+    if code is None:
         return reply
     call = ToolCall(f"text_{step}", TOOL_EXECUTE, json.dumps({"code": code}, ensure_ascii=False))
     return replace(reply, tool_calls=(call,))
