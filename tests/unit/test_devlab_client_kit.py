@@ -256,7 +256,7 @@ def test_repo_skill_symlink_is_the_packaged_one(name):
 def test_skill_mentions_only_existing_hub_tools():
     mentioned = set(re.findall(r"\bdevlab_[a-z]+(?:_[a-z]+)*", SKILL.read_text()))
     assert mentioned
-    assert mentioned <= set(TOOLS_BY_NAME)
+    assert (mentioned - set(protocol.EVENT_TYPES)) <= set(TOOLS_BY_NAME)
     for required in (
         protocol.TOOL_MODELS,
         protocol.TOOL_SUBMIT,
@@ -281,6 +281,8 @@ def test_skill_params_exist_on_tools():
     found = re.findall(r"\b(devlab_[a-z_]+) ((?:[a-z_]+=\S+ ?)+)", SKILL.read_text())
     assert found
     for tool, params in found:
+        if tool in protocol.EVENT_TYPES:
+            continue
         known = {p.name for p in TOOLS_BY_NAME[tool].params}
         assert {p.split("=")[0] for p in params.split()} <= known, tool
 

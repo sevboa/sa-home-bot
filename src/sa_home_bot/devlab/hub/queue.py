@@ -903,7 +903,7 @@ class HubQueue:
             last_task = await cur.fetchone()
             if last_done and last_task and last_done["idx"] == last_task["idx"]:
                 level = protocol.LEVEL_LOW
-        await self._emitter("devlab_job", {
+        await self._emitter(protocol.EVENT_TYPE_DEVLAB_JOB, {
             "job_id": job.id,
             "kind": kind,
             "project": job.project,

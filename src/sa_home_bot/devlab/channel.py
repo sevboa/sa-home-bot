@@ -59,7 +59,7 @@ class ChannelServer:
 
     async def on_event(self, event: dict[str, Any]) -> bool:
         event_type = event.get("type")
-        if event_type is not None and event_type != "devlab_job":
+        if event_type is not None and event_type != protocol.EVENT_TYPE_DEVLAB_JOB:
             return False
 
         if "job_id" not in event or "kind" not in event:
@@ -86,7 +86,7 @@ class ChannelServer:
 
     def _format_event(self, data: dict[str, Any]) -> str:
         parts = [
-            "devlab_job",
+            protocol.EVENT_TYPE_DEVLAB_JOB,
             f"job_id={data.get('job_id', '')}",
             f"kind={data.get('kind', '')}",
             f"project={data.get('project', '')}",
