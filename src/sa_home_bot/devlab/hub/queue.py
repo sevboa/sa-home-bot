@@ -1015,6 +1015,7 @@ class HubQueue:
                     await self._post(
                         conn, job_id, protocol.DIRECTION_TO_CLIENT, protocol.MSG_STOPPED, {}
                     )
+                    await self._emit_job(job, protocol.MSG_STOPPED)
             elif job.status != protocol.STATUS_WAITING_OWNER:
                 raise HubError(f"release только для задания, ждущего ответа, сейчас {job.status}")
             message = await self._post(conn, job_id, protocol.DIRECTION_TO_EXECUTOR, kind, payload)
