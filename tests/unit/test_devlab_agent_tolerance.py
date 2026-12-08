@@ -56,11 +56,9 @@ async def test_read_accepts_start_end_and_offset_limit(project, style, call):
 
 
 @pytest.mark.parametrize("style", STYLES)
-async def test_read_end_below_start_is_a_line_count_and_says_so(project, style):
-    outcome = await run(project, style, "print(read('src/a.py', 98, 2), end='')")
-    assert outcome.text == (
-        "[read: end 2 меньше start 98, взято как число строк: 98-99]\nline 98\nline 99"
-    )
+async def test_read_end_below_start_raises_error(project, style):
+    outcome = await run(project, style, "read('src/a.py', 98, 2)")
+    assert "end (2) меньше start (98)" in outcome.text
 
 
 @pytest.mark.parametrize("style", STYLES)

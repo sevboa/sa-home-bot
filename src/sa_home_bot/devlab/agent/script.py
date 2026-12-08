@@ -600,9 +600,10 @@ def _span(path, total, start, end, offset, limit):
     if end is None and limit is not None:
         end = start + max(0, limit) - 1
     elif end is not None and end < start:
-        count = end
-        end = start + max(0, count) - 1
-        print(f"[read: end {count} меньше start {start}, взято как число строк: {start}-{end}]")
+        raise EditError(
+            f"end ({end}) меньше start ({start}): "
+            "end — номер последней строки; для числа строк — limit="
+        )
     start = max(1, start)
     if start > max(1, total):
         raise EditError(f"в файле {path} {total} строк")

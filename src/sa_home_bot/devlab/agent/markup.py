@@ -325,6 +325,8 @@ class ReadLog:
         self._files[path] = known
         known.total = total
         covering = next((s for s in known.spans if s.start <= start and end <= s.end), None)
+        if covering is None and start > 1:
+            covering = next((s for s in known.spans if s.start == start), None)
         if covering is not None:
             return READ_AGAIN.format(
                 path=path, start=start, end=end, calls=_calls_text(covering.calls)

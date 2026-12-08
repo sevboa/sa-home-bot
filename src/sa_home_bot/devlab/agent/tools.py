@@ -562,7 +562,10 @@ class ToolBox:
         path = _argument(args, "path", str)
         lines = (await self._read_text(path)).splitlines()
         start = max(1, _argument(args, "start_line", int, 1))
-        end = min(len(lines), _argument(args, "end_line", int, start + self._read_lines - 1))
+        end_raw = _argument(args, "end_line", int, start + self._read_lines - 1)
+        if end_raw < start:
+            raise ToolError(f"ошибка: end_line ({end_raw}) меньше start_line ({start})")
+        end = min(len(lines), end_raw)
         end = min(end, start + self._read_lines - 1)
         if start > len(lines):
             raise ToolError(f"в файле {path} только {len(lines)} строк")

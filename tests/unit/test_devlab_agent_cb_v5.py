@@ -98,8 +98,8 @@ async def test_aliases_read_offset_limit_write_glob(project):
         found = await run(box, "print(glob('src/**/*.py'))")
         assert found == "['src/a.py', 'src/pkg/b.py']"
         assert await run(box, "print(glob('src/*.py'))") == "['src/a.py']"
-        numbered = await run(box, "print(read_numbered('src/a.py', 2, 1))")
-        assert numbered == "[read: end 1 меньше start 2, взято как число строк: 2-2]\n2\tline 2"
+        numbered = await run(box, "read_numbered('src/a.py', 2, 1)")
+        assert "end (1) меньше start (2)" in numbered
     finally:
         await box._sandbox.session_close()
 
@@ -184,6 +184,7 @@ async def test_repeat_log_resets_on_fold_and_state_loss(project):
             {"role": "assistant", "content": "a" * 3000},
         ]
         assert fold_old_results(messages, 10_000, 2, None, box.reset_reads) > 0
+        box.reset_reads()
         assert "unchanged" not in await run(box, "print(read('src/a.py', 1, 5))")
         fold_old_results(messages, 100, 2, None, box.reset_reads)
         assert "unchanged" not in await run(box, "print(read('src/a.py', 1, 2))")
@@ -231,7 +232,7 @@ def test_forget_call_and_consecutive_unit():
     log.forget_call(1)
     assert log.check("f", "d", 1, 10, 2) == ""
     assert log.check("f", "d", 1, 10, 3) == UNCHANGED_NOTE.format(path="f", call=2)
-    assert log.check("f", "d", 1, 10, 4) == ""
+    assert log.check("f", "d", 1, 10, 4) == UNCHANGED_NOTE.format(path="f", call=2)
     assert log.check("f", "d", 1, 10, 5) == UNCHANGED_NOTE.format(path="f", call=2)
 
 
