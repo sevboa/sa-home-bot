@@ -57,8 +57,9 @@ description: Отдать задачу агенту-разработчику н�
    - `fallback=<модель>` — запасная удалённая модель: берётся, если основная занята или недоступна,
      фактическая модель видна в `devlab_status` (`model`, `params.original_model`).
 5. Сразу после постановки подпишись на события хаба в шине ноды: инструмент Monitor с командой
-   `nodectl events --type devlab_job | grep --line-buffered -E 'job_id=(<id>|<id2>) |epic=<эпик> '`
-   и `timeout_ms` 1800000. Хаб публикует событие в момент записи сообщения в ящик, строка вида
+   `nodectl events --type devlab_job --level low | /usr/bin/grep --line-buffered -E 'job_id=(<id>|<id2>) |epic=<эпик> '`
+   и `timeout_ms` 1800000. Флаг `--session <session>` добавляй только если заголовок задан в .mcp.json; без него фильтруй по job_id/epic. В шелле Claude Code grep — обёртка ugrep, grep -v задерживает строку до следующей.
+   Канал `devlab-events` в .mcp.json — альтернатива для Claude Code. Хаб публикует событие в момент записи сообщения в ящик, строка вида
    `ЧЧ:ММ:СС devlab_job job_id=<id> kind=<вид> project=<проект> epic=<эпик> profile=<профиль> text=<до 300 знаков>`;
    виды: question, done, failed, stopped, stalled (задание running без шагов дольше `stalled_after_min`),
    epic_waiting, executor_offline, waiting_model. События расходятся по рою: команда работает с любой

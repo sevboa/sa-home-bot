@@ -61,6 +61,23 @@ submit (требования в описании полей инструмент
 `done` | `failed` | `stopped`. Из `done`, `failed`, `stopped` и `waiting_owner` задание
 возвращается в `queued` через `devlab_resume`.
 
+## Подписка на события
+
+Для мониторинга событий заданий в реальном времени используйте `nodectl events`:
+
+```
+nodectl events --type devlab_job --level low | /usr/bin/grep --line-buffered -E 'job_id=(<id>|<id2>) |epic=<эпик> '
+```
+
+- `--type devlab_job` — только события заданий
+- `--session <session>` — фильтр по сессии; добавляй только если заголовок задан в .mcp.json, иначе фильтруй по job_id/epic
+- `--level low` — только важные события (question, done, failed, stopped, stalled)
+- `--level high` — все события, включая step_done и started
+- В шелле Claude Code grep — обёртка ugrep, grep -v задерживает строку до следующей; зови /usr/bin/grep --line-buffered
+
+Канал `devlab-events` в .mcp.json позволяет Claude Code получать события напрямую через MCP.
+Подробности: `docs/devlab/channel.md`.
+
 ## Ошибки
 Инструмент не бросает исключений: ошибка приходит результатом с `isError` и текстом причины
 (неверный статус, чужое задание, нет проекта).

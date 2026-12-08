@@ -555,6 +555,7 @@ async def _run(args: argparse.Namespace) -> int:
             print(f"Принято: {where} выполнит {result.get('scheduled', args.command)} "
                   f"через {result.get('delay_s', '?')} с.")
         elif events_mode:
+            sys.stdout.reconfigure(line_buffering=True)
             info = await client.hello()
             print(f"События ноды {info.node} (Ctrl+C — выход):", flush=True)
             await client.join()

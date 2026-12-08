@@ -34,25 +34,39 @@ python -m sa_home_bot.devlab.channel
 Переменные окружения:
 - DEVLAB_SESSION — идентификатор сессии (обязательно)
 - DEVLAB_DETAIL — уровень детализации: low (по умолчанию) или high
-- DEVLAB_NODE_ENDPOINT — endpoint ноды (по умолчанию ./data/node.sock)
+- DEVLAB_NODE_ENDPOINT — endpoint ноды (задай абсолютный путь к сокету или cwd каталога ноды)
 - DEVLAB_NODE_TOKEN — токен для аутентификации на ноде
 
 ## Конфигурация .mcp.json
 
-Для интеграции с Claude Code создайте файл .mcp.json:
+Для интеграции с Claude Code создайте файл .mcp.json с двумя серверами:
 
 {
   "mcpServers": {
+    "devlab": {
+      "type": "http",
+      "url": "http://<хаб>:8720/mcp",
+      "headers": {
+        "Authorization": "Bearer <токен>",
+        "X-Devlab-Session": "your-session-id"
+      }
+    },
     "devlab-events": {
-      "command": "python",
+      "command": "/home/<user>/.local/share/pipx/venvs/sa-home-bot/bin/python",
       "args": ["-m", "sa_home_bot.devlab.channel"],
       "env": {
         "DEVLAB_SESSION": "your-session-id",
-        "DEVLAB_DETAIL": "low"
+        "DEVLAB_DETAIL": "low",
+        "DEVLAB_NODE_ENDPOINT": "/home/<user>/.local/share/sa-home-bot/data/node.sock"
       }
     }
   }
 }
+
+Заголовок `X-Devlab-Session` ставит клиент в headers HTTP-сервера devlab (то же имя, что DEVLAB_SESSION). Сервер devlab-events — stdio, headers ему не нужны. Все пути в .mcp.json абсолютные (без ~).
+
+Сессия есть только у агентных заданий и эпиков. `devlab_test` сессию не несёт — его события
+фильтруются только по `job_id` и `project`.
 
 ## Запуск с Claude Code
 
