@@ -20,6 +20,7 @@ from sa_home_bot.devlab.hub.queue import HubQueue
 from sa_home_bot.devlab.hub.service import HubService
 from sa_home_bot.devlab.hub.store import HubStore
 from sa_home_bot.devlab.hub.waker import WAKE_STEP_INTERVAL_S, ExecutorWaker
+from sa_home_bot.proto.emitter import DeferredEmitter
 from sa_home_bot.proto.server import ProtoServer
 from sa_home_bot.silence import SilenceService
 from sa_home_bot.utils.lifespan import Lifespan
@@ -103,7 +104,8 @@ def build_hub_app(
 async def run_hub(settings: Settings) -> None:
     cfg = settings.devlab_hub
     host = cfg.bind_host or await tailscale_address()
-    store = HubStore(cfg.data_dir, cfg.bench_windows)
+    emitter = DeferredEmitter()
+    store = HubStore(cfg.data_dir, cfg.bench_windows, emitter=emitter)
     await store.open()
     await store.epics.resume_all()
     wake_db = Database(cfg.data_dir / WAKE_DB_NAME)
@@ -122,6 +124,7 @@ async def run_hub(settings: Settings) -> None:
     lifespan = Lifespan()
     lifespan.install_signal_handlers()
     await server.start()
+    emitter.bind(server)
     runner = web.AppRunner(build_hub_app(store, nodes, settings.swarm.token, silence))
     await runner.setup()
     await web.TCPSite(runner, host, cfg.port).start()

@@ -98,7 +98,8 @@ def _build_parser() -> argparse.ArgumentParser:
     sub.add_parser("poweroff", help="выключить машину ноды")
     sub.add_parser("reboot", help="перезагрузить машину ноды")
     sub.add_parser("suspend", help="усыпить машину ноды")
-    sub.add_parser("events", help="живой хвост событий ноды (Ctrl+C — выход)")
+    p = sub.add_parser("events", help="живой хвост событий ноды (Ctrl+C — выход)")
+    p.add_argument("--type", default=None, help="фильтр по типу события")
     sub.add_parser(
         "fix",
         help="доустановить программы/права на месте (интерактивный sudo, локально)",
@@ -303,6 +304,12 @@ def render_update_result(result: dict) -> str:
     )
 
 
+def event_matches(env: Envelope, event_type: str | None) -> bool:
+    if not event_type:
+        return True
+    return env.payload.get("event") == event_type
+
+
 def render_event(env: Envelope) -> str:
     name = env.payload.get("event", "?")
     data = env.payload.get("data", {})
@@ -476,7 +483,11 @@ async def _run(args: argparse.Namespace) -> int:
     events_mode = args.command == "events"
     printed = asyncio.Event()
 
+    event_type = getattr(args, "type", None)
+
     async def on_event(env: Envelope) -> None:
+        if not event_matches(env, event_type):
+            return
         print(render_event(env), flush=True)
         printed.set()
 
