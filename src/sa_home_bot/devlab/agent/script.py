@@ -819,14 +819,18 @@ def _draft_where():
 
 def _draft_refusal(limit):
     where = _draft_where()
+    draft_path = _CONFIG.get("draft_path")
     if _CONFIG.get("draft_needs_tests", False):
+        next_step = f'write("{draft_path}", ...)' if draft_path else "запиши новый тест в tests/"
         return (
             f"Чтение не выполнено. В tests/ нет нового теста, а чтений до черновика {limit}.\n"
-            "Лимит сбрасывается, когда в tests/ появляется новая функция test_."
+            f"Лимит сбрасывается, когда в tests/ появляется новая функция test_. "
+            f"Следующий шаг: {next_step}."
         )
+    next_step = f'write("{draft_path}", ...)' if draft_path else f"запиши файл в {where}"
     return (
         f"Чтение не выполнено. В {where} нет черновика, а чтений до черновика {limit}.\n"
-        f"Лимит сбрасывается при записи файла в {where}."
+        f"Лимит сбрасывается при записи файла в {where}. Следующий шаг: {next_step}."
     )
 
 
@@ -885,10 +889,35 @@ def _hard_limit_refusal(limit):
     )
 
 
+def _is_empty_search(name, result):
+    if name in ("ls", "glob"):
+        return not result
+    if name == "grep":
+        return not result
+    return False
+
+
+def _is_free_read(function_name, args, kwargs):
+    if function_name not in ("read", "read_numbered", "read_many"):
+        return False
+    free_reads = _CONFIG.get("free_reads", [])
+    if not free_reads:
+        return False
+    if function_name in ("read", "read_numbered"):
+        path = args[0] if args else kwargs.get("path")
+        return isinstance(path, str) and path in free_reads
+    if function_name == "read_many":
+        paths = args[0] if args else kwargs.get("paths")
+        return isinstance(paths, (list, tuple)) and all(p in free_reads for p in paths)
+    return False
+
+
 def _gated(function):
     def wrapper(*args, **kwargs):
         limit = _CONFIG.get("draft_after_reads", 0)
         if not limit or _STATE["depth"]:
+            return function(*args, **kwargs)
+        if _is_free_read(function.__name__, args, kwargs):
             return function(*args, **kwargs)
         _catch_up_drafts()
         if _STATE["reads"] >= limit:
@@ -899,10 +928,12 @@ def _gated(function):
             ):
                 raise EditError(_hard_limit_refusal(limit))
             _STATE["over_limit"] = True
-        _STATE["reads"] += 1
         _STATE["depth"] += 1
         try:
-            return function(*args, **kwargs)
+            result = function(*args, **kwargs)
+            if not _is_empty_search(function.__name__, result):
+                _STATE["reads"] += 1
+            return result
         finally:
             _STATE["depth"] -= 1
 

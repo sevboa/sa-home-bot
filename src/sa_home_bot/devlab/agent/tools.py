@@ -668,6 +668,8 @@ class ToolBox:
             "locked": list(spec.locked_paths),
             "write_prefixes": list(spec.write_prefixes),
             "draft_after_reads": spec.draft_after_reads if spec.write_prefixes else 0,
+            "free_reads": list(spec.free_reads),
+            "draft_path": spec.draft_path,
             "draft_needs_tests": spec.expect_red,
             "allowed": self._allowed(),
             "test_argv": without_xdist(list(spec.test_argv)),

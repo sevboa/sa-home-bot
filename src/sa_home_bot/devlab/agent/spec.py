@@ -34,6 +34,8 @@ class AgentSpec:
     write_new_only: bool = False
     plan_check: bool = False
     draft_after_reads: int = 0
+    free_reads: tuple[str, ...] = ()
+    draft_path: str | None = None
     require_verdict: bool = False
     code_mode: bool = False
     prompt_lang: str = "ru"

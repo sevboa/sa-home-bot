@@ -47,7 +47,7 @@ async def test_reads_work_until_threshold_then_refused(project):
     refused = await run(box, "read('src/a.py')")
     assert refused == (
         "Чтение не выполнено. В plans/ нет черновика, а чтений до черновика 2.\n"
-        "Лимит сбрасывается при записи файла в plans/."
+        "Лимит сбрасывается при записи файла в plans/. Следующий шаг: запиши файл в plans/."
     )
 
 

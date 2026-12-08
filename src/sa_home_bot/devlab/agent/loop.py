@@ -666,6 +666,8 @@ class AgentLoop:
     def _refusal_repeat(self, seg: Segment, entry: tuple[str, str]) -> str | None:
         if seg.refusal is None:
             return None
+        if seg.refusal.startswith("Чтение не выполнено"):
+            return None
         key = (seg.refusal, entry[1])
         known = seg.refusals.get(key)
         if known is None:

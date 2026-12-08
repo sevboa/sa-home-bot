@@ -29,6 +29,7 @@ from sa_home_bot.devlab.agent.resources import resources_text
 from sa_home_bot.devlab.agent.sandbox import LocalSandbox, ManagedSandbox
 from sa_home_bot.devlab.agent.spec import AgentSpec
 from sa_home_bot.devlab.agent.spend import JobSpend, MeteredChat, SpendState
+from sa_home_bot.devlab.agent.task_paths import draft_path, free_read_paths
 from sa_home_bot.devlab.agent.textmode import PROTOCOL_TEXT, TextProtocolChat
 from sa_home_bot.devlab.agent.tools import ToolBox, read_max_lines
 from sa_home_bot.devlab.agent.trace import StepTrace
@@ -554,6 +555,8 @@ class AgentWorker(WorkerLoops):
             spec,
             locked_paths=tuple(job.params.get(protocol.PARAM_EPIC_LOCKED) or ()),
             skip_tests=tuple(job.params.get(protocol.PARAM_EPIC_SKIP_TESTS) or ()),
+            free_reads=tuple(sorted(free_read_paths(job.task))),
+            draft_path=draft_path(job.task, spec.write_prefixes),
         )
         role_text = self._role_text(profile_name, profile)
         intro_text, reminder_text = self._code_mode_overrides(profile_name, profile)
