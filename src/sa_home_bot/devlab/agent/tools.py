@@ -412,6 +412,10 @@ class ToolBox:
         if self._repeats is not None:
             self._repeats.reset()
 
+    def sync_reads(self, live_calls: set[int]) -> None:
+        if self._repeats is not None:
+            self._repeats.sync(live_calls)
+
     @property
     def code_mode(self) -> bool:
         return self._spec.code_mode

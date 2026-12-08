@@ -309,6 +309,23 @@ def _call_label(name: str, args: dict[str, Any]) -> str:
     return f"{name} {target}".strip()
 
 
+_COUNTER_RE = re.compile(r"\[вызов (\d+) · контекст")
+
+
+def _live_script_calls(messages: list[dict[str, Any]]) -> set[int]:
+    calls: set[int] = set()
+    for message in messages:
+        if message.get("role") != "tool":
+            continue
+        content = str(message.get("content") or "")
+        if content.startswith(FOLDED_OUTPUT_PREFIX):
+            continue
+        match = _COUNTER_RE.search(content)
+        if match:
+            calls.add(int(match.group(1)))
+    return calls
+
+
 class AgentLoop:
     def __init__(
         self,
@@ -436,6 +453,8 @@ class AgentLoop:
         await self._tools.open_segment(opening)
         set_notes_block(messages, self._tools.notes_text())
         self._task_steps = [number for number, _ in task_steps(opening)]
+        if resume is not None:
+            self._tools.sync_reads(_live_script_calls(messages))
         self._emit(event="start", resumed=resume is not None)
         tools_tokens = estimate_tokens(self._tools.definitions)
         budget = limits.context_tokens - limits.reply_tokens - tools_tokens
@@ -465,6 +484,8 @@ class AgentLoop:
             )
             if self._on_fold is not None and window < before:
                 self._on_fold()
+            if window < before:
+                self._tools.sync_reads(_live_script_calls(messages))
             if window > budget:
                 reason = OVERFLOW_REASON.format(
                     pinned=pinned_report(messages),
