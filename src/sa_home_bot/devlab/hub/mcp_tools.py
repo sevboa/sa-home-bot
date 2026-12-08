@@ -35,6 +35,7 @@ ARRAY_OF_STRINGS = {"type": "string"}
 class Context:
     store: HubStore
     client: str
+    session: str = ""
 
 
 @dataclass(frozen=True)
@@ -225,6 +226,7 @@ async def submit(
         purpose=purpose,
         depends_on=depends_on or (),
         fallback=fallback,
+        session=ctx.session,
     )
     return {
         "job": job_view(job, with_task=False),
@@ -254,6 +256,7 @@ async def epic_submit(
         notes=notes or carried,
         priority=priority,
         carried_red=carried_red,
+        session=ctx.session,
     )
     if replaces:
         await ctx.store.epics.delete(replaces)

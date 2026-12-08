@@ -277,3 +277,22 @@ Monitor, потому что первый цикл `nodectl devlab watch` мол
 `nodectl events --type X` печатает только события, у которых `payload["event"] == X`.
 Фильтр вынесен в функцию `event_matches(env, event_type)` в `nodectl.py`; при пустом
 `event_type` (или `None`) печатаются все события.
+
+
+## Сессии и уровни событий (2026-12-08)
+
+Задания и эпиксы несут метку сессии (`X-Devlab-Session` заголовок MCP-запроса). Сессия сохраняется
+в params заданий и в таблицу epics. События `devlab_job` содержат поля `session` и `level`.
+
+Уровни:
+- `low` — question, stalled, executor_offline, epic_waiting, failed, stopped, done (последнее задание
+  разработчика в эпике)
+- `high` — остальные виды (started, step_done, deviation и т.п.)
+
+Вид deviation (`MSG_DEVIATION`) отправляется исполнителем при отклонениях: отказ лимита чтений,
+повтор, отклонённая запись, упавший скрипт, красные тесты. Текст сообщения — до 200 знаков.
+
+`nodectl events` поддерживает фильтры:
+- `--session S` — только события с указанной сессией
+- `--level low|high` — только события с указанным уровнем (high пропускает всё, low — только level=low)
+- `--type T` — фильтр по типу события (уже существовал)

@@ -87,6 +87,8 @@ ARCHITECT_LIVE_STATUSES = (
 ADD_PRIORITY_COLUMN = "ALTER TABLE epics ADD COLUMN priority INTEGER NOT NULL DEFAULT 0"
 CARRIED_RED_COLUMN = "carried_red"
 ADD_CARRIED_RED_COLUMN = "ALTER TABLE epics ADD COLUMN carried_red TEXT NOT NULL DEFAULT ''"
+SESSION_COLUMN = "session"
+ADD_SESSION_COLUMN = "ALTER TABLE epics ADD COLUMN session TEXT NOT NULL DEFAULT ''"
 EPIC_TASKS_COLUMNS = (
     ("architect_job_id", "architect_job_id TEXT"),
     ("architect_answers", "architect_answers INTEGER NOT NULL DEFAULT 0"),
@@ -128,6 +130,7 @@ class Epic:
     notes: str = ""
     priority: int = 0
     carried_red: str = ""
+    session: str = ""
 
 
 def _epic(row: aiosqlite.Row) -> Epic:
@@ -137,6 +140,8 @@ def _epic(row: aiosqlite.Row) -> Epic:
         data[PRIORITY_COLUMN] = 0
     if CARRIED_RED_COLUMN not in keys:
         data[CARRIED_RED_COLUMN] = ""
+    if SESSION_COLUMN not in keys:
+        data[SESSION_COLUMN] = ""
     return Epic(**data)
 
 
@@ -258,6 +263,7 @@ class HubEpics:
         notes: str = "",
         priority: int = 0,
         carried_red: list[str] | None = None,
+        session: str = "",
     ) -> dict[str, Any]:
         if isinstance(priority, bool) or not isinstance(priority, int):
             raise HubError("priority: целое число")
@@ -284,8 +290,8 @@ class HubEpics:
                     carried_red_json = json.dumps(carried_red or [], ensure_ascii=False)
                     await conn.execute(
                         "INSERT INTO epics (id, client, project, base_branch, branch, status,"
-                        " created, notes, priority, carried_red)"
-                        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        " created, notes, priority, carried_red, session)"
+                        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         (
                             epic_id,
                             client,
@@ -297,6 +303,7 @@ class HubEpics:
                             notes,
                             priority,
                             carried_red_json,
+                            session,
                         ),
                     )
                     for i, t in enumerate(tasks):
@@ -632,6 +639,7 @@ class HubEpics:
                     protocol.PARAM_EPIC_SKIP_TESTS: later_test_files(tasks, task.idx),
                     protocol.PARAM_EPIC_LOCKED: tester_locked_files(tasks, task.idx),
                     protocol.PARAM_EPIC_RED_TESTS: red,
+                    protocol.PARAM_SESSION: epic.session,
                 },
             )
             await conn.execute(

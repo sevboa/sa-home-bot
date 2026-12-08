@@ -459,6 +459,7 @@ class HubQueue:
         purpose: str = protocol.PURPOSE_DEV,
         depends_on: Collection[str] = (),
         fallback: str = "",
+        session: str = "",
     ) -> Job:
         if not model.strip() or not task.strip():
             raise HubError("у задания должны быть модель и task.md")
@@ -488,6 +489,9 @@ class HubQueue:
             if not await cur.fetchone():
                 raise HubError(f"проекта {project!r} нет")
             await self._check_deps(conn, client, deps)
+            extra: dict[str, Any] = {}
+            if session:
+                extra[protocol.PARAM_SESSION] = session
             return await HubQueue._insert_agent_job(
                 conn,
                 client,
@@ -500,6 +504,7 @@ class HubQueue:
                 purpose,
                 deps,
                 fallback,
+                extra_params=extra,
             )
 
     async def submit_test(
@@ -870,6 +875,34 @@ class HubQueue:
             row = await cur.fetchone()
             if row:
                 epic = row["epic_id"]
+        session = job.params.get(protocol.PARAM_SESSION, "")
+        low_kinds = {
+            protocol.MSG_QUESTION,
+            protocol.MSG_STALLED,
+            protocol.MSG_EXECUTOR_OFFLINE,
+            protocol.MSG_EPIC_WAITING,
+            protocol.MSG_FAILED,
+            protocol.MSG_STOPPED,
+        }
+        level = protocol.LEVEL_HIGH
+        if kind in low_kinds:
+            level = protocol.LEVEL_LOW
+        elif kind == protocol.MSG_DONE and not epic:
+            level = protocol.LEVEL_LOW
+        elif kind == protocol.MSG_DONE and epic:
+            cur = await self._db.conn.execute(
+                "SELECT idx FROM epic_tasks WHERE epic_id = ? AND outcome = ?"
+                " ORDER BY idx DESC LIMIT 1",
+                (epic, "done"),
+            )
+            last_done = await cur.fetchone()
+            cur = await self._db.conn.execute(
+                "SELECT idx FROM epic_tasks WHERE epic_id = ? ORDER BY idx DESC LIMIT 1",
+                (epic,),
+            )
+            last_task = await cur.fetchone()
+            if last_done and last_task and last_done["idx"] == last_task["idx"]:
+                level = protocol.LEVEL_LOW
         await self._emitter("devlab_job", {
             "job_id": job.id,
             "kind": kind,
@@ -877,6 +910,8 @@ class HubQueue:
             "epic": epic,
             "profile": job.params.get(protocol.PARAM_PROFILE, ""),
             "text": text[:300],
+            "session": session,
+            "level": level,
         })
 
     async def notify_client(self, job_id: str, kind: str, payload: dict[str, Any]) -> Message:

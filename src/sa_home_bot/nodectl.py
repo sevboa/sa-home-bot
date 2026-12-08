@@ -100,6 +100,8 @@ def _build_parser() -> argparse.ArgumentParser:
     sub.add_parser("suspend", help="усыпить машину ноды")
     p = sub.add_parser("events", help="живой хвост событий ноды (Ctrl+C — выход)")
     p.add_argument("--type", default=None, help="фильтр по типу события")
+    p.add_argument("--session", default=None, help="фильтр по сессии")
+    p.add_argument("--level", default=None, choices=["low", "high"], help="фильтр по уровню")
     sub.add_parser(
         "fix",
         help="доустановить программы/права на месте (интерактивный sudo, локально)",
@@ -304,10 +306,22 @@ def render_update_result(result: dict) -> str:
     )
 
 
-def event_matches(env: Envelope, event_type: str | None) -> bool:
-    if not event_type:
-        return True
-    return env.payload.get("event") == event_type
+def event_matches(
+    env: Envelope,
+    event_type: str | None,
+    session: str | None = None,
+    level: str | None = None,
+) -> bool:
+    if event_type and env.payload.get("event") != event_type:
+        return False
+    data = env.payload.get("data", {})
+    if session and data.get("session") != session:
+        return False
+    if level:
+        event_level = data.get("level", "")
+        if level == "low" and event_level != "low":
+            return False
+    return True
 
 
 def render_event(env: Envelope) -> str:
@@ -484,9 +498,11 @@ async def _run(args: argparse.Namespace) -> int:
     printed = asyncio.Event()
 
     event_type = getattr(args, "type", None)
+    session_filter = getattr(args, "session", None)
+    level_filter = getattr(args, "level", None)
 
     async def on_event(env: Envelope) -> None:
-        if not event_matches(env, event_type):
+        if not event_matches(env, event_type, session_filter, level_filter):
             return
         print(render_event(env), flush=True)
         printed.set()

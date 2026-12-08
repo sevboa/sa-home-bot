@@ -197,6 +197,7 @@ class AgentResult:
 
 ChangeListener = Callable[[str], Awaitable[None]]
 StepListener = Callable[[str], Awaitable[None]]
+DeviationListener = Callable[[str, str], Awaitable[None]]
 SpendMeter = Callable[[], float]
 TokenMeter = Callable[[], int]
 
@@ -317,6 +318,7 @@ class AgentLoop:
         limits: AgentLimits | None = None,
         on_change: ChangeListener | None = None,
         on_step: StepListener | None = None,
+        on_deviation: DeviationListener | None = None,
         spend: SpendMeter | None = None,
         tokens: TokenMeter | None = None,
         trace: TraceSink | None = None,
@@ -333,6 +335,7 @@ class AgentLoop:
         self._limits = limits or AgentLimits()
         self._on_change = on_change
         self._on_step = on_step
+        self._on_deviation = on_deviation
         self._spend = spend
         self._tokens = tokens
         self._trace = trace
@@ -347,6 +350,10 @@ class AgentLoop:
     def _emit(self, **entry: Any) -> None:
         if self._trace is not None:
             self._trace({"t": int(time.time()), **entry})
+
+    async def _emit_deviation(self, kind: str, text: str) -> None:
+        if self._on_deviation is not None:
+            await self._on_deviation(kind, text[:200])
 
     def _emit_step(
         self,
@@ -459,16 +466,17 @@ class AgentLoop:
             if self._on_fold is not None and window < before:
                 self._on_fold()
             if window > budget:
+                reason = OVERFLOW_REASON.format(
+                    pinned=pinned_report(messages),
+                    tools=tools_tokens,
+                    budget=budget,
+                    window=limits.context_tokens,
+                ) + self._overflow_hint
+                await self._emit_deviation("context_overflow", reason)
                 return self._result(
                     AgentStatus.CONTEXT_OVERFLOW,
                     seg,
-                    reason=OVERFLOW_REASON.format(
-                        pinned=pinned_report(messages),
-                        tools=tools_tokens,
-                        budget=budget,
-                        window=limits.context_tokens,
-                    )
-                    + self._overflow_hint,
+                    reason=reason,
                 )
             if (
                 limits.finish_nudge_after
@@ -502,6 +510,7 @@ class AgentLoop:
             except PaidFreeModelError as exc:
                 return self._crane_result(seg, messages, Crane.PAID_FREE, str(exc))
             except ModelError as exc:
+                await self._emit_deviation("model_failed", str(exc))
                 return self._result(AgentStatus.MODEL_FAILED, seg, reason=str(exc))
             model_s = round(self._clock() - asked_at, 2)
             seg.tokens_in += reply.tokens_in
@@ -512,10 +521,12 @@ class AgentLoop:
                 self._emit_step(seg, reply, window, window < before, model_s, quick)
                 seg.idle += 1
                 if seg.idle > limits.max_idle_replies:
+                    reason = f"модель {seg.idle} раз ответила без инструментов"
+                    await self._emit_deviation("stuck", reason)
                     return self._result(
                         AgentStatus.STUCK,
                         seg,
-                        reason=f"модель {seg.idle} раз ответила без инструментов",
+                        reason=reason,
                     )
                 messages.append({"role": "user", "content": self._nudge(reply.content)})
                 continue
@@ -769,7 +780,9 @@ class AgentLoop:
         if failures:
             seg.red_runs += 1
             rejected = CODE_STEP_REJECTED if self._tools.code_mode else STEP_REJECTED
-            return rejected + "\n" + "\n".join(failures)
+            text = rejected + "\n" + "\n".join(failures)
+            await self._emit_deviation("step_rejected", text)
+            return text
         seg.red_runs = 0
         self._closed_steps |= _title_numbers(title)
         self._tools.close_steps(self._closed_steps)
@@ -801,7 +814,9 @@ class AgentLoop:
             if looped is not None:
                 return looped, None
             rejected = CODE_FINISH_REJECTED if self._tools.code_mode else FINISH_REJECTED
-            return rejected + "\n" + "\n".join(failures), None
+            text = rejected + "\n" + "\n".join(failures)
+            await self._emit_deviation("finish_rejected", text)
+            return text, None
         self._finish_signature, self._finish_repeats = "", 0
         await self._close_open_steps(summary.strip())
         final = summary.strip() + red_tests_block(self._guard.red_tests)

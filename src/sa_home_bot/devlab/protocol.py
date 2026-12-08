@@ -74,6 +74,7 @@ MSG_WAITING_MODEL = "waiting_model"
 MSG_DEPENDENCY_FAILED = "dependency_failed"
 MSG_FIX_EXHAUSTED = "fix_exhausted"
 MSG_EPIC_WAITING = "epic_waiting"
+MSG_DEVIATION = "deviation"
 EXECUTOR_MESSAGES = (
     MSG_STARTED,
     MSG_STEP_DONE,
@@ -83,6 +84,7 @@ EXECUTOR_MESSAGES = (
     MSG_STOPPED,
     MSG_TEST_DONE,
     MSG_REQUEUE,
+    MSG_DEVIATION,
 )
 
 MSG_ANSWER = "answer"
@@ -100,6 +102,7 @@ MESSAGE_TARGET_STATUS: dict[str, str | None] = {
     MSG_STOPPED: STATUS_STOPPED,
     MSG_TEST_DONE: STATUS_DONE,
     MSG_REQUEUE: STATUS_QUEUED,
+    MSG_DEVIATION: None,
 }
 
 PAYLOAD_TOKENS = "tokens"
@@ -159,6 +162,22 @@ HTTP_CHAT_PATH = "/v1/chat/completions"
 HTTP_MODELS_PATH = "/v1/models"
 HEADER_JOB = "X-Devlab-Job"
 HEADER_SWARM_TOKEN = "X-Swarm-Token"
+HEADER_SESSION = "X-Devlab-Session"
+
+PARAM_SESSION = "session"
+
+LEVEL_LOW = "low"
+LEVEL_HIGH = "high"
+
+DEVIATION_KINDS = frozenset({
+    "step_rejected",
+    "finish_rejected",
+    "model_failed",
+    "context_overflow",
+    "stuck",
+    "script_failed",
+    "test_failed_red",
+})
 
 FIELD_ERROR = "error"
 FIELD_MODELS = "models"

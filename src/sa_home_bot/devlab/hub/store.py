@@ -98,6 +98,8 @@ class HubStore:
             await self._db.conn.execute(epics.ADD_PRIORITY_COLUMN)
         if not await self._has_column("epics", epics.CARRIED_RED_COLUMN):
             await self._db.conn.execute(epics.ADD_CARRIED_RED_COLUMN)
+        if not await self._has_column("epics", epics.SESSION_COLUMN):
+            await self._db.conn.execute(epics.ADD_SESSION_COLUMN)
         for name, statement in epics.ADD_EPIC_TASKS_COLUMNS:
             if not await self._has_column("epic_tasks", name):
                 await self._db.conn.execute(statement)

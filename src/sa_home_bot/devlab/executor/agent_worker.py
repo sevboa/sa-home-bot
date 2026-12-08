@@ -279,6 +279,9 @@ class AgentWorker(WorkerLoops):
         self._save_outbox()
         await self.drain()
 
+    async def send_deviation(self, job_id: str, kind: str, text: str) -> None:
+        await self.send(job_id, protocol.MSG_DEVIATION, {protocol.PAYLOAD_TEXT: text[:200]})
+
     async def drain(self) -> None:
         async with self._drain_lock:
             while self._outbox.items:
@@ -605,6 +608,7 @@ class AgentWorker(WorkerLoops):
             limits,
             on_change=repo.on_change,
             on_step=lambda title: self._step_done(run, title),
+            on_deviation=lambda kind, text: self.send_deviation(run.job.id, kind, text),
             spend=spend.total_cost,
             tokens=spend.segment_tokens,
             trace=self._steps_trace(run.root).record,
